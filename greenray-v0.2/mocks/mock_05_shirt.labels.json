@@ -1,0 +1,18 @@
+[
+  {
+    "phrase": "mesra alam",
+    "expected_severity": "RED"
+  },
+  {
+    "phrase": "lestari",
+    "expected_severity": "RED"
+  },
+  {
+    "phrase": "carbon neutral",
+    "expected_severity": "AMBER"
+  },
+  {
+    "phrase": "neutral karbon",
+    "expected_severity": "AMBER"
+  }
+]

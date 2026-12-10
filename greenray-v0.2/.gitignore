@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+logs/
+reports/
+greenray/models_cache/
+rulebook/sources/
+*.spec
+build/
+dist/
+.pytest_cache/

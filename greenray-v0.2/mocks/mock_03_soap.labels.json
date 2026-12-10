@@ -1,0 +1,18 @@
+[
+  {
+    "phrase": "sustainable formula",
+    "expected_severity": "RED"
+  },
+  {
+    "phrase": "100% sustainable",
+    "expected_severity": "AMBER"
+  },
+  {
+    "phrase": "cfc free",
+    "expected_severity": "AMBER"
+  },
+  {
+    "phrase": "green earth approved",
+    "expected_severity": "RED"
+  }
+]

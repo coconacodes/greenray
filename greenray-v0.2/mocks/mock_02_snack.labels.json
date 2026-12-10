@@ -1,0 +1,6 @@
+[
+  {
+    "phrase": "carbon neutral",
+    "expected_severity": "AMBER"
+  }
+]

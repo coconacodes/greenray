@@ -1,0 +1,47 @@
+{
+  "instrument": "Directive (EU) 2024/825 of the European Parliament and of the Council of 28 February 2024, Annex, points inserted into Annex I of Directive 2005/29/EC",
+  "applies_from": "2026-09-27",
+  "notes": "Excerpts, not full text. '[...]' marks cut text: read the full point on EUR-Lex before any lawyer-facing use. 'verified_by' records the manual check; 'machine_check' is filled by python -m greenray.verify_quotes once rulebook/sources/ holds the EUR-Lex HTML.",
+  "quotes": {
+    "2a": {
+      "quote": "Displaying a sustainability label that is not based on a certification scheme or not established by public authorities.",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202400825",
+      "verified_date": "2026-12-10",
+      "verified_by": "GreenRay team, against the EUR-Lex Official Journal PDF (recorded in the final plan)",
+      "machine_check": "pending: run setup.ps1 with internet, then python -m greenray.verify_quotes",
+      "status": "VERIFIED-EXCERPT"
+    },
+    "4a": {
+      "quote": "Making a generic environmental claim for which the trader is not able to demonstrate [...] recognised excellent environmental performance relevant to the claim.",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202400825",
+      "verified_date": "2026-12-10",
+      "verified_by": "GreenRay team, against the EUR-Lex Official Journal PDF (recorded in the final plan)",
+      "machine_check": "pending: run setup.ps1 with internet, then python -m greenray.verify_quotes",
+      "status": "VERIFIED-EXCERPT"
+    },
+    "4b": {
+      "quote": "Making an environmental claim about the entire product or the trader's entire business [...] when it concerns only a certain aspect of the product or a specific activity of the trader's business.",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202400825",
+      "verified_date": "2026-12-10",
+      "verified_by": "GreenRay team, against the EUR-Lex Official Journal PDF (recorded in the final plan)",
+      "machine_check": "pending: run setup.ps1 with internet, then python -m greenray.verify_quotes",
+      "status": "VERIFIED-EXCERPT"
+    },
+    "4c": {
+      "quote": "Claiming, based on the offsetting of greenhouse gas emissions, that a product has a neutral, reduced or positive [...] impact on the environment in terms of greenhouse gas emissions.",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202400825",
+      "verified_date": "2026-12-10",
+      "verified_by": "GreenRay team, against the EUR-Lex Official Journal PDF (recorded in the final plan)",
+      "machine_check": "pending: run setup.ps1 with internet, then python -m greenray.verify_quotes",
+      "status": "VERIFIED-EXCERPT"
+    },
+    "10a": {
+      "quote": "Presenting requirements imposed by law on all products within the relevant product category on the Union market [...] as a distinctive feature of the trader's offer.",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202400825",
+      "verified_date": "2026-12-10",
+      "verified_by": "GreenRay team, against the EUR-Lex Official Journal PDF (recorded in the final plan)",
+      "machine_check": "pending: run setup.ps1 with internet, then python -m greenray.verify_quotes",
+      "status": "VERIFIED-EXCERPT"
+    }
+  }
+}

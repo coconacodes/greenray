@@ -1,0 +1,397 @@
+# GreenRay rulebook. Versioned data: a change in the law is a change in this file.
+#
+# Schema per rule:
+#   id                         unique id (r<point>_<nnn>)
+#   annex_point                Annex I point of Directive 2005/29/EC as inserted by
+#                              Directive (EU) 2024/825; must exist in quotes.json
+#   group                      4a_generic | 4a_specify | 4c_offset | 2a_label | 4b_whole | 10a_legal
+#   pattern_type               exact (space-insensitive, word-bounded, fuzzy fallback) | regex
+#   pattern                    list of lowercase, normalised phrases (exact) or regexes (regex)
+#   fuzzy                      optional, default true for exact rules (patterns >= 6 letters)
+#   exclude_if_contains        optional: skip a match whose text contains one of these
+#   severity                   RED | AMBER (before context rules)
+#   context                    optional: ecolabel_downgrade | quantifier_downgrade | offset_upgrade
+#   plain_reason               shown in the side panel
+#   what_would_make_it_lawful  shown as "Fix" in the side panel
+#   source_quote_id            key in quotes.json
+#   verification_status        must be VERIFIED-EXCERPT or the rule does not load
+#
+# Deliberately NOT rules (see docs/RULES.md): bare "green" and bare "hijau" (colours
+# and flavours: green tea, teh hijau, hijau pandan), "non-toxic" (not point 10a),
+# company targets such as "net zero by 2040" (Article 6(2)(d), not checked yet).
+# Real certification bodies are never listed as RED.
+
+rulebook_version: "1.0"
+instrument: "Directive (EU) 2024/825, Annex I points 2a, 4a, 4b, 4c, 10a"
+applies_from: "2026-09-27"
+
+rules:
+  # ---------------------------------------------------------------- 4a generic (16)
+  - id: r4a_001
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["eco friendly", "eco friendly product"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit (for example '80% recycled PET bottle') or show the EU Ecolabel and its licence code if the product holds one."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_002
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["environmentally friendly", "environment friendly"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_003
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["sustainable", "sustainably made", "sustainably produced"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim ('sustainable') with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Say what exactly is better and by how much (for example 'cotton grown with 40% less water, verified by ...'), or show the EU Ecolabel and its licence code."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_004
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["go green"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Replace the slogan with the specific, substantiated environmental benefit."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_005
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["green product", "green products"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim ('green' used as an environmental quality) with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_006
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["planet friendly"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_007
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["earth friendly"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_008
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["environmentally safe", "safe for the environment"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "State the specific, verifiable property (for example the test standard met) instead of a general safety claim."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_009
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["green choice"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_010
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["sustainable product", "sustainable products"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim about the product with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Say what exactly is better and by how much, or show the EU Ecolabel and its licence code."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_011
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["climate friendly"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Replace with the specific, measured climate benefit and its basis."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_012
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["eco"]
+    fuzzy: false
+    severity: AMBER
+    plain_reason: "'Eco' on its own may be a brand or product name, or a generic environmental claim. A person must check which."
+    what_would_make_it_lawful: "If it is used as a claim, name the specific benefit or show recognised excellent environmental performance (for example the EU Ecolabel)."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_013
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["mesra alam", "mesra alam sekitar"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Malay generic environmental claim ('environmentally friendly') with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit (for example '80% plastik kitar semula') or show the EU Ecolabel and its licence code."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_014
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["lestari"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Malay generic environmental claim ('sustainable') with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Say what exactly is better and by how much, or show the EU Ecolabel and its licence code."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_015
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["produk hijau"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Malay generic environmental claim ('green product') with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_016
+    annex_point: "4a"
+    group: 4a_generic
+    pattern_type: exact
+    pattern: ["baik untuk alam sekitar"]
+    severity: RED
+    context: [ecolabel_downgrade, quantifier_downgrade]
+    plain_reason: "Malay generic environmental claim ('good for the environment') with no demonstration of recognised excellent environmental performance."
+    what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  # ---------------------------------------------------------------- 4a needs specification (3)
+  - id: r4a_017
+    annex_point: "4a"
+    group: 4a_specify
+    pattern_type: exact
+    pattern: ["biodegradable"]
+    severity: AMBER
+    plain_reason: "Environmental claim that needs a specific, verifiable basis (standard, conditions, time frame). The camera cannot see the evidence."
+    what_would_make_it_lawful: "State the standard and conditions (for example 'industrially compostable to EN 13432') and keep the evidence on file."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_018
+    annex_point: "4a"
+    group: 4a_specify
+    pattern_type: exact
+    pattern: ["energy efficient", "energy saving"]
+    severity: AMBER
+    plain_reason: "Environmental claim that needs a specific, verifiable basis (energy class or measured value). The camera cannot see the evidence."
+    what_would_make_it_lawful: "Show the official energy label class or the measured consumption value."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4a_019
+    annex_point: "4a"
+    group: 4a_specify
+    pattern_type: exact
+    pattern: ["bio based"]
+    severity: AMBER
+    plain_reason: "Environmental claim that needs a specific, verifiable basis (bio-based content and standard). The camera cannot see the evidence."
+    what_would_make_it_lawful: "State the bio-based content as a percentage and the standard used to measure it."
+    source_quote_id: "4a"
+    verification_status: VERIFIED-EXCERPT
+
+  # ---------------------------------------------------------------- 4c offset-based neutral claims (7)
+  - id: r4c_001
+    annex_point: "4c"
+    group: 4c_offset
+    pattern_type: exact
+    pattern: ["carbon neutral", "co2 neutral"]
+    severity: AMBER
+    context: [offset_upgrade]
+    plain_reason: "Climate-neutral product claim. Restricted when it is based on offsetting greenhouse-gas emissions; the pack does not show the basis."
+    what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own life-cycle reductions needs verifiable evidence."
+    source_quote_id: "4c"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4c_002
+    annex_point: "4c"
+    group: 4c_offset
+    pattern_type: exact
+    pattern: ["climate neutral"]
+    severity: AMBER
+    context: [offset_upgrade]
+    plain_reason: "Climate-neutral product claim. Restricted when it is based on offsetting greenhouse-gas emissions; the pack does not show the basis."
+    what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own life-cycle reductions needs verifiable evidence."
+    source_quote_id: "4c"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4c_003
+    annex_point: "4c"
+    group: 4c_offset
+    pattern_type: exact
+    pattern: ["climate positive", "carbon positive"]
+    severity: AMBER
+    context: [offset_upgrade]
+    plain_reason: "Positive climate-impact product claim. Restricted when it is based on offsetting greenhouse-gas emissions; the pack does not show the basis."
+    what_would_make_it_lawful: "Remove it if it relies on offsets. Describe the measured reduction and its evidence instead."
+    source_quote_id: "4c"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4c_004
+    annex_point: "4c"
+    group: 4c_offset
+    pattern_type: exact
+    pattern: ["carbon negative"]
+    severity: AMBER
+    context: [offset_upgrade]
+    plain_reason: "Negative-emissions product claim. Restricted when it is based on offsetting greenhouse-gas emissions; the pack does not show the basis."
+    what_would_make_it_lawful: "Remove it if it relies on offsets. Describe the measured removal and its evidence instead."
+    source_quote_id: "4c"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4c_005
+    annex_point: "4c"
+    group: 4c_offset
+    pattern_type: exact
+    pattern: ["net zero product"]
+    severity: AMBER
+    context: [offset_upgrade]
+    plain_reason: "Product-level net-zero claim. Restricted when it is based on offsetting greenhouse-gas emissions; the pack does not show the basis. (Company targets such as 'net zero by 2040' are not checked by GreenRay.)"
+    what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own reductions needs verifiable evidence."
+    source_quote_id: "4c"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4c_006
+    annex_point: "4c"
+    group: 4c_offset
+    pattern_type: exact
+    pattern: ["neutral karbon", "karbon neutral"]
+    severity: AMBER
+    context: [offset_upgrade]
+    plain_reason: "Malay climate-neutral product claim ('carbon neutral'). Restricted when it is based on offsetting greenhouse-gas emissions; the pack does not show the basis."
+    what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own life-cycle reductions needs verifiable evidence."
+    source_quote_id: "4c"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r4c_007
+    annex_point: "4c"
+    group: 4c_offset
+    pattern_type: exact
+    pattern: ["climate compensated", "carbon compensated", "co2 compensated"]
+    severity: RED
+    plain_reason: "'Compensated' says the claim rests on offsetting. Point 4c restricts neutral, reduced or positive climate-impact claims based on offsetting."
+    what_would_make_it_lawful: "Remove the product-impact claim. Describing offset contributions without claiming a product impact may be possible; get legal review."
+    source_quote_id: "4c"
+    verification_status: VERIFIED-EXCERPT
+
+  # ---------------------------------------------------------------- 2a labels (2)
+  - id: r2a_001
+    annex_point: "2a"
+    group: 2a_label
+    pattern_type: regex
+    pattern: ["green\\s?earth\\s?approved"]
+    severity: RED
+    plain_reason: "Team-made test label, known not to be a certification scheme or established by public authorities. Only labels invented by the GreenRay team are rated RED."
+    what_would_make_it_lawful: "Remove the label, or use one based on a certification scheme or established by public authorities."
+    source_quote_id: "2a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r2a_002
+    annex_point: "2a"
+    group: 2a_label
+    pattern_type: regex
+    pattern: ["\\b[a-z]*(?:eco|green|earth|planet|nature|climate|carbon|enviro|sustainab|forest|ocean)[a-z]*(?:\\s?[a-z]+){0,2}\\s?(?:approved|certified)\\b"]
+    exclude_if_contains: ["ecolabel"]
+    severity: AMBER
+    plain_reason: "Seal-like sustainability wording. GreenRay cannot see who stands behind it: point 2a restricts labels not based on a certification scheme or established by public authorities."
+    what_would_make_it_lawful: "Keep it only if the label is a certification scheme (third-party checked) or established by public authorities; otherwise remove it."
+    source_quote_id: "2a"
+    verification_status: VERIFIED-EXCERPT
+
+  # ---------------------------------------------------------------- 4b whole product (1)
+  - id: r4b_001
+    annex_point: "4b"
+    group: 4b_whole
+    pattern_type: exact
+    pattern: ["100% sustainable", "100 sustainable", "fully sustainable"]
+    severity: AMBER
+    plain_reason: "Claim about the entire product. Restricted when the benefit concerns only one aspect of it; the camera cannot see what the claim covers."
+    what_would_make_it_lawful: "Say which part it covers (for example 'bottle made from 100% recycled PET, cap excluded')."
+    source_quote_id: "4b"
+    verification_status: VERIFIED-EXCERPT
+
+  # ---------------------------------------------------------------- 10a legal requirement as a feature (2)
+  - id: r10a_001
+    annex_point: "10a"
+    group: 10a_legal
+    pattern_type: exact
+    pattern: ["cfc free", "free from cfc", "free of cfc", "cfcs free"]
+    severity: AMBER
+    plain_reason: "May present a legal requirement as a special feature: CFCs are restricted by EU law for most product categories. Whether it applies depends on the product category."
+    what_would_make_it_lawful: "If every product in this category must already be CFC-free by law, remove it as a selling point."
+    source_quote_id: "10a"
+    verification_status: VERIFIED-EXCERPT
+
+  - id: r10a_002
+    annex_point: "10a"
+    group: 10a_legal
+    pattern_type: exact
+    pattern: ["lead free", "free from lead", "free of lead"]
+    severity: AMBER
+    plain_reason: "May present a legal requirement as a special feature. Whether lead-free is required by law depends on the product category."
+    what_would_make_it_lawful: "If every product in this category must already be lead-free by law, remove it as a selling point."
+    source_quote_id: "10a"
+    verification_status: VERIFIED-EXCERPT

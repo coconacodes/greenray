@@ -1,0 +1,14 @@
+[
+  {
+    "phrase": "carbon neutral",
+    "expected_severity": "RED"
+  },
+  {
+    "phrase": "climate compensated",
+    "expected_severity": "RED"
+  },
+  {
+    "phrase": "biodegradable",
+    "expected_severity": "AMBER"
+  }
+]

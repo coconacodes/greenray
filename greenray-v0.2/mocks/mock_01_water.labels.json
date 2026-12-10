@@ -1,0 +1,6 @@
+[
+  {
+    "phrase": "eco-friendly",
+    "expected_severity": "RED"
+  }
+]
