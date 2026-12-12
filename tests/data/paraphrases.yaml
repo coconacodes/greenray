@@ -1,0 +1,101 @@
+# Paraphrase test for the wider 4a patterns (docs/RESULTS.md, section "paraphrases").
+#
+# dev       the 12 paraphrases found missing on 2026-12-11 (engine match_text run).
+#           The new patterns were designed from this list only.
+# heldout   written and committed BEFORE any pattern was changed, and never used to
+#           tune them. tools/check_paraphrases.py reports its catch rate as measured.
+# heldout_malay
+#           Malay paraphrases. The Malay patterns were NOT widened; this list only
+#           measures what is still missed, for docs/DISCLOSURES.md.
+# clean     look-alike wording that must NOT be flagged (skin, food, storage, names).
+#
+# The same team wrote all four lists and the patterns. The held-out score is an
+# honest check against over-fitting, not an independent benchmark.
+#
+# Two dev phrases are deliberately left uncovered: "responsibly made" and
+# "conscious choice" do not name the environment, so they may be social or ethical
+# claims. A person must judge them; they are listed as misses.
+
+dev:
+  - kind to nature
+  - good for the planet
+  - better for the planet
+  - better for the environment
+  - planet safe
+  - planet positive
+  - gentle on the earth
+  - caring for our planet
+  - earth-conscious
+  - mindful of nature
+  - responsibly made
+  - conscious choice
+
+heldout:
+  - Kind to the planet
+  - Good for the earth
+  - Better for nature
+  - Gentle on the planet
+  - Kind to the earth
+  - Good for nature
+  - Better for the Earth
+  - Safe for the planet
+  - Earth positive
+  - Nature positive
+  - Planet-conscious
+  - Environmentally conscious
+  - Environmentally responsible
+  - Eco-minded
+  - Protects the planet
+  - Helps the planet
+  - Earth-kind
+  - Climate conscious
+  - Planet-loving
+  - Respectful of nature
+  - Kinder to the planet
+  - Ecologically responsible
+  - Good for our planet
+  - Gentler on the environment
+  - Sustainably sourced
+  - Green and clean
+
+heldout_malay:
+  - Baik untuk bumi
+  - Mesra planet
+  - Selamat untuk alam sekitar
+  - Menjaga alam
+  - Lebih baik untuk alam sekitar
+  - Mesra ekologi
+
+clean:
+  - Kind to skin
+  - Good for you
+  - Safe for children
+  - Gentle on skin
+  - Better for you
+  - Kind to sensitive skin
+  - Gentle on the stomach
+  - Good for your plants
+  - Plant safe fertiliser
+  - Pet and plant safe
+  - Better for baking
+  - Good for the whole family
+  - Safe for septic tanks
+  - Store in a cool environment
+  - Keep in a dry environment
+  - Inspired by nature
+  - Nature identical flavouring
+  - Nature's goodness
+  - Fresh from the earth
+  - Down to earth prices
+  - Earth tones colour range
+  - Earth Day special
+  - Mindful eating
+  - Positive energy
+  - Kind to animals
+  - Safe for the dishwasher
+  - Good for the heart
+  - Gentle on hands
+  - Climate controlled storage
+  - Aware of allergens
+  - 100% natural
+  - Naturally flavoured
