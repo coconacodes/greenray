@@ -26,5 +26,5 @@ Every measured number in this package is copied from docs/RESULTS.md, which only
 
 - Rules (31), version and test counts: section 'tests' (tools/run_tests.py)
 - Mock-pack self-check (13 of 13 claims, 11 packs): section 'mock' (tools/eval_real.py --dir mocks)
-- Speed (0.27 s photo, 0.81 s camera): section 'speed' (tools/bench.py)
+- Speed (0.33 s photo, 0.96 s camera): section 'speed' (tools/bench.py)
 - Real packs: none measured yet

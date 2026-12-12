@@ -20,7 +20,10 @@ Matching (per phrase, then per pair of stacked lines)
              word boundaries, for patterns of 6+ letters (OCR typos: "Eco-frlendly"),
              and at most one changed letter (two for patterns of 16+ letters), so a
              different word ("unstainable" for "sustainable") is not a typo.
-  3. regex   for the two 2a label rules.
+  3. regex   for the two 2a label rules, and for an exact rule's optional
+             also_regex list: word families that a list of phrases would miss
+             ("kind to the planet", "good for our earth"). Regexes are never fuzzy,
+             so "plant safe" does not match "planet safe".
   A match right after a negation ("non", "not", "isn't", "bukan", "tidak", ...) is skipped.
   Optional per-rule exclusions: exclude_if_contains (inside the match),
   exclude_if_phrase_has (anywhere in the phrase: "Taman Lestari" is an address)
@@ -29,6 +32,14 @@ Matching (per phrase, then per pair of stacked lines)
   A match inside a longer match for the SAME annex point is dropped (the more
   specific rule wins); matches for different points are all kept, except for
   rules marked standalone_only (bare "eco"), which are dropped inside any other match.
+
+Rewrites ("Print this instead", R key)
+  Every rule carries a rewrite: a template with blanks ("[__]% recycled [material]")
+  or wording that starts with "Remove". Each blank needs an evidence line (the
+  rulebook's top-level "blanks" table, or the rule's own evidence_needed). A rewrite
+  that is missing, has no blank and no "Remove", names a blank with no evidence line,
+  or uses a verdict word ("compliant", "approved", "safe" ...) is not shown: the rule
+  still loads and the problem is listed in RuleEngine.skipped_rewrites.
 """
 from __future__ import annotations
 
@@ -56,6 +67,11 @@ GLUE_SUFFIX = re.compile(r"(?:ness|nesses|ment|ments|ity|ities|ism|isms|ist|ists
 GLUE_REAL_WORDS = {"greenhouse", "greenhouses", "greenwood", "greenland", "greenery", "evergreen",
                    "wintergreen", "freestyle", "freeway", "freehold", "freelance", "freeware"}
 SEVERITIES = {"RED", "AMBER"}
+BLANK_RE = re.compile(r"\[[^\]]+\]")
+# Words a rewrite must never use: they would read as a verdict or a promise.
+REWRITE_FORBIDDEN = ("compliant", "illegal", "lawful", "approved", "safe", "certified", "validated",
+                     "print-ready", "print ready", "world's first", "99%", "greener",
+                     "reduces co2", "reduces co₂")
 REQUIRED_KEYS = ("id", "annex_point", "pattern_type", "pattern", "severity", "plain_reason",
                  "what_would_make_it_lawful", "source_quote_id", "verification_status")
 
@@ -81,6 +97,15 @@ class Rule:
     phrase_excludes: list[re.Pattern] = field(default_factory=list)
     followed_excludes: list[re.Pattern] = field(default_factory=list)
     standalone_only: bool = False
+    also_patterns: list[str] = field(default_factory=list)
+    also_regexes: list[re.Pattern] = field(default_factory=list)
+    rewrite: str | None = None              # None: no rewrite shown (see skipped_rewrites)
+    rewrite_packaging: str | None = None    # 4a: used when the line names a pack part
+    rewrite_note: str = ""
+    evidence: dict = field(default_factory=dict)   # blank -> what evidence fills it
+    quote_verified_date: str = ""
+    quote_verified_by: str = ""
+    quote_machine_check: str = ""
 
 
 @dataclass
@@ -171,10 +196,12 @@ class RuleEngine:
                  quotes_path: Path = config.QUOTES_PATH) -> None:
         self.rules: list[Rule] = []
         self.skipped: list[tuple[str, str]] = []
+        self.skipped_rewrites: list[tuple[str, str]] = []
         data = yaml.safe_load(Path(rules_path).read_text(encoding="utf-8")) or {}
         qdata = json.loads(Path(quotes_path).read_text(encoding="utf-8"))
         self.version = str(data.get("rulebook_version", "unversioned"))
         self.quotes: dict = qdata.get("quotes", {})
+        self.blanks: dict = {str(k): str(v) for k, v in (data.get("blanks") or {}).items()}
         seen: set[str] = set()
         for order, raw in enumerate(data.get("rules") or []):
             rid = str(raw.get("id", f"#{order}"))
@@ -184,7 +211,9 @@ class RuleEngine:
                 log.warning("rule %s not loaded: %s", rid, problem)
                 continue
             seen.add(rid)
-            self.rules.append(self._build(raw, order))
+            rule = self._build(raw, order)
+            self._attach_rewrite(rule, raw)
+            self.rules.append(rule)
 
     # ------------------------------------------------------------------ loading
     def _validate(self, raw: dict, seen: set[str]) -> str | None:
@@ -219,7 +248,10 @@ class RuleEngine:
                 return f"bad regex: {exc}"
         else:
             return f"unknown pattern_type {raw['pattern_type']!r}"
-        for key in ("exclude_if_phrase_has", "exclude_if_followed_by"):
+        also = raw.get("also_regex") or []
+        if not isinstance(also, list):
+            return "also_regex must be a list"
+        for key in ("exclude_if_phrase_has", "exclude_if_followed_by", "also_regex"):
             try:
                 for p in raw.get(key) or []:
                     re.compile(p)
@@ -239,10 +271,40 @@ class RuleEngine:
                     exclude=[normalize(e).replace(" ", "") for e in raw.get("exclude_if_contains") or []],
                     phrase_excludes=[re.compile(p) for p in raw.get("exclude_if_phrase_has") or []],
                     followed_excludes=[re.compile(p) for p in raw.get("exclude_if_followed_by") or []],
-                    standalone_only=bool(raw.get("standalone_only", False)))
+                    standalone_only=bool(raw.get("standalone_only", False)),
+                    also_patterns=list(raw.get("also_regex") or []),
+                    quote_verified_date=str(q.get("verified_date", "")),
+                    quote_verified_by=str(q.get("verified_by", "")),
+                    quote_machine_check=str(q.get("machine_check", "")))
+        rule.also_regexes = [re.compile(p) for p in rule.also_patterns]
         if rule.pattern_type == "regex":
             rule.regexes = [re.compile(p) for p in rule.patterns]
         return rule
+
+    def _attach_rewrite(self, rule: Rule, raw: dict) -> None:
+        evidence = {**self.blanks, **{str(k): str(v) for k, v in (raw.get("evidence_needed") or {}).items()}}
+        problems = []
+        for key in ("rewrite", "rewrite_packaging"):
+            text = raw.get(key)
+            if text is None:
+                if key == "rewrite":
+                    problems.append("no rewrite")
+                continue
+            why = rewrite_problem(str(text), evidence)
+            if why:
+                problems.append(f"{key}: {why}")
+        note = str(raw.get("rewrite_note") or "")
+        if note and _forbidden_in(note):
+            problems.append(f"rewrite_note uses {_forbidden_in(note)}")
+        if problems:
+            self.skipped_rewrites.append((rule.id, "; ".join(problems)))
+            log.warning("rule %s rewrite not shown: %s", rule.id, "; ".join(problems))
+            return
+        rule.rewrite = str(raw["rewrite"])
+        rule.rewrite_packaging = str(raw["rewrite_packaging"]) if raw.get("rewrite_packaging") else None
+        rule.rewrite_note = note
+        used = set(BLANK_RE.findall(rule.rewrite + " " + (rule.rewrite_packaging or "")))
+        rule.evidence = {b: evidence[b] for b in sorted(used)}
 
     # ------------------------------------------------------------------ matching
     def match_text(self, text: str) -> list[Hit]:
@@ -250,6 +312,7 @@ class RuleEngine:
         hits: list[Hit] = []
         compact, index = _compact(text)
         for rule in self.rules:
+            candidates = []
             for pattern in rule.patterns:
                 if rule.pattern_type == "regex":
                     found = [(m.start(), m.end(), "regex") for m in
@@ -258,18 +321,21 @@ class RuleEngine:
                     found = self._exact(pattern, text, compact, index)
                     if not found and rule.fuzzy:
                         found = self._fuzzy(pattern, text, compact, index)
-                for start, end, method in found:
-                    if _negated(text, start):
-                        continue
-                    span_compact = text[start:end].replace(" ", "")
-                    if any(x in span_compact for x in rule.exclude):
-                        continue
-                    if any(rx.search(text) for rx in rule.phrase_excludes):
-                        continue
-                    after = text[end:].lstrip()
-                    if any(rx.match(after) for rx in rule.followed_excludes):
-                        continue
-                    hits.append(Hit(rule, start, end, method, pattern))
+                candidates += [(s, e, m, pattern) for s, e, m in found]
+            for pattern, rx in zip(rule.also_patterns, rule.also_regexes):
+                candidates += [(m.start(), m.end(), "regex", pattern) for m in rx.finditer(text)]
+            for start, end, method, pattern in candidates:
+                if _negated(text, start):
+                    continue
+                span_compact = text[start:end].replace(" ", "")
+                if any(x in span_compact for x in rule.exclude):
+                    continue
+                if any(rx.search(text) for rx in rule.phrase_excludes):
+                    continue
+                after = text[end:].lstrip()
+                if any(rx.match(after) for rx in rule.followed_excludes):
+                    continue
+                hits.append(Hit(rule, start, end, method, pattern))
         return self._dedupe(hits)
 
     @staticmethod
@@ -363,6 +429,7 @@ class RuleEngine:
                           "conf_class": _worst(a.get("conf_class"), b.get("conf_class"))}
                 f = self._flag(h, merged, i, combined, sub_box=False)
                 f["stacked_cut"] = cut
+                f["lines"] = 2
                 stacked.append(f)
         if stacked:
             # A one-line flag that is part of a two-line claim for the same point
@@ -404,7 +471,12 @@ class RuleEngine:
                 "confidence": float(ph.get("confidence", 1.0)),
                 "conf_class": ph.get("conf_class", "READABLE"),
                 "phrase_index": index, "span": [h.start, h.end], "context_note": "",
-                "standalone_only": r.standalone_only}
+                "standalone_only": r.standalone_only, "lines": 1,
+                "rewrite": r.rewrite, "rewrite_packaging": r.rewrite_packaging,
+                "rewrite_note": r.rewrite_note, "evidence_needed": dict(r.evidence),
+                "quote_verified_date": r.quote_verified_date,
+                "quote_verified_by": r.quote_verified_by,
+                "quote_machine_check": r.quote_machine_check}
 
 
 def _stacked(a: dict, b: dict) -> bool:
@@ -423,3 +495,28 @@ def _worst(a: str | None, b: str | None) -> str:
     order = ["UNREADABLE", "LOW_CONFIDENCE", "READABLE"]
     vals = [v for v in (a, b) if v in order] or ["READABLE"]
     return min(vals, key=order.index)
+
+
+def _forbidden_in(text: str) -> str:
+    low = text.lower()
+    for w in REWRITE_FORBIDDEN:
+        if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", low):
+            return w
+    return ""
+
+
+def rewrite_problem(text: str, evidence: dict) -> str | None:
+    """Why a rewrite template may not be shown, or None when it may."""
+    text = text.strip()
+    if not text:
+        return "empty"
+    blanks = BLANK_RE.findall(text)
+    if not blanks and not text.startswith("Remove"):
+        return "needs a [blank] or must start with 'Remove'"
+    bad = _forbidden_in(text)
+    if bad:
+        return f"uses {bad!r}"
+    missing = [b for b in blanks if b not in evidence]
+    if missing:
+        return f"no evidence line for {missing}"
+    return None

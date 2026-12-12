@@ -222,7 +222,7 @@ def test_report_contains_hash(window, qtbot, no_browser):
     html = window.last_report.read_text(encoding="utf-8")
     assert re.search(r"\b[0-9a-f]{64}\b", html)
     assert window.result.image_sha256 in html
-    assert "version 1.0" in html
+    assert "version 1.1" in html
 
 
 def test_report_no_network(window, qtbot, no_browser):

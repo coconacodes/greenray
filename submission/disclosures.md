@@ -2,7 +2,7 @@
 
 ## Disclosure paragraph
 
-GreenRay v0.2.0 is a prototype. Its 31 rules quote excerpts of Directive (EU) 2024/825, checked by the team against the EUR-Lex Official Journal PDF on 10 December 2026. It has been tested only on 11 team-made mock pack images, not on real retail products, so we report no accuracy figure. It does not check whether a claim is true, does not give legal advice, and does not measure or lower emissions. A vagueness score, a claim classifier and an installer wizard are not built. The Windows packaged build is not yet tested on the demo laptop; the demo runs the development build (run_greenray.bat).
+GreenRay v0.3.0 is a prototype. Its 31 rules quote excerpts of Directive (EU) 2024/825, checked by the team against the EUR-Lex Official Journal PDF on 10 December 2026. It has been tested only on 11 team-made mock pack images, not on real retail products, so we report no accuracy figure. It does not check whether a claim is true, does not give legal advice, and does not measure or lower emissions. A vagueness score, a claim classifier and an installer wizard are not built. The Windows packaged build is not yet tested on the demo laptop; the demo runs the development build (run_greenray.bat).
 
 ## Not yet built (disclosed)
 
@@ -10,7 +10,11 @@ GreenRay v0.2.0 is a prototype. Its 31 rules quote excerpts of Directive (EU) 20
 - Speed on the competition laptop: not measured yet (tools/bench.py is ready)
 - Windows packaged build not yet tested: scripts/package.py built and smoke-tested a one-folder build on Linux only. Until it passes on the Windows demo laptop, the demo uses the development build (run_greenray.bat)
 - Installer wizard: the packaged build is a folder to copy, not an installer
-- Claim classifier for phrasings outside the 31 rules
+- Claim classifier: wording outside the 31 rules and their word families is missed. On a team-written held-out list, 14 of 26 English paraphrases of point 4a were caught; every miss is listed in docs/RESULTS.md (paraphrases)
+- Malay paraphrases: the Malay patterns were not widened, and 1 of 6 held-out Malay paraphrases was caught
+- Malay rewrites: every "print this instead" template is in English only
+- Rewrite, typed check and fix pack on real packs: tested on mock packs and typed lines only (0 real packs)
+- Small-print tag (marking fine print the reader skipped): cut until real packs exist to tune it
 - Future-performance claims such as "net zero by 2040" (Article 6(2)(d)): not checked
 - Logo and seal recognition by image: only printed words are read
 - Chinese-script claims: not covered
@@ -25,6 +29,9 @@ GreenRay v0.2.0 is a prototype. Its 31 rules quote excerpts of Directive (EU) 20
 - Face detection or tracking
 - Naming or shaming real brands: every mock pack and RED test label is team-made
 - Ranking one pack above another: comparison mode only counts flagged wording
+- Print artwork: the rewrite preview is a marked-up webcam photo
+- Writing the final claim: rewrites are templates; the trader fills the blanks and a lawyer decides
+- Sending anything: the supplier letter is saved as a file; GreenRay never emails or uploads it
 
 ## Known limitations found while building
 
@@ -43,10 +50,12 @@ GreenRay v0.2.0 is a prototype. Its 31 rules quote excerpts of Directive (EU) 20
 - "Lestari" is Malay for sustainable and also a common name. Company names, addresses and some given names ("Dewi Lestari") are skipped, but other names and brands that contain it are still flagged RED.
 - Bare "eco" ("Eco mode") is AMBER on purpose: GreenRay cannot tell a function name from a claim.
 - "Net zero" on its own is flagged, but "net zero by 2040", "net zero target" and similar future or company targets are not (they fall under Article 6(2)(d), which GreenRay does not check).
+- The point 4a word families ("kind to the planet", "planet-safe", "planet-conscious" and similar) were built from 12 team-written dev phrases. They are exact patterns, never fuzzy, and none of the 32 team-written look-alike phrases is flagged, but other phrasings ("protects the planet", "environmentally responsible") are still missed.
+- When one claim and its rewrite span two stacked lines, the rewrite is shown once for both lines.
 - A pack held upside down or sideways is turned upright and read a second time, which adds one OCR pass; a webcam image that is mirrored and reads weakly is read a second time mirrored. Both happen only when the first reading shows the need.
 
 ## Read aloud before any judge interaction
 
-"We have built a working prototype that reads a package through the webcam, offline, and marks wording restricted by the EU green-claims law with the exact rule. We have not yet tested it on real shop products, and the Windows packaged build is not yet tested on this laptop. Our demo shows the rule engine on our mock packs and on any pack you choose. If you ask us for an accuracy figure on real products, we will tell you it is not ready. We would rather show you what works than pretend."
+"We have built a working prototype that reads a package through the webcam, offline, and marks wording restricted by the EU green-claims law with the exact rule. We have not yet tested it on real shop products, and the Windows packaged build is not yet tested on this laptop. Our demo shows the rule engine on our mock packs and on any pack you choose. If you ask us for an accuracy figure on real products, we will tell you it is not ready. The rewrites we show are templates with blanks for evidence only you hold; they are checked against our own rules, and a lawyer decides. We would rather show you what works than pretend."
 
 Full list, kept current: docs/DISCLOSURES.md.

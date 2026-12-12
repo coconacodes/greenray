@@ -28,7 +28,7 @@ def test_report_saves(pipeline):
     assert r.image_sha256 in html                          # frozen-frame hash
     assert file_sha256(config.RULES_PATH) in html          # rulebook hash
     assert file_sha256(config.QUOTES_PATH) in html
-    assert "version 1.0 · 31 rules" in html
+    assert "version 1.1 · 31 rules" in html
     assert config.FOOTER_TEXT in html
     assert "data:image/png;base64," in html
     for f in r.flags:

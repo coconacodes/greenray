@@ -8,8 +8,9 @@ fonts, docs and the OCR models are bundled, so the app runs with no Python
 installed and no network. logs\\ and reports\\ are written next to GreenRay.exe.
 
 The smoke test runs the built app on mocks/mock_01_water.png with --headless
-and checks for the RED flag and "Network guard: 0 calls attempted." The
-result goes to the "package" section of docs/RESULTS.md.
+--fixpack and checks for the RED flag, a complete fix pack folder (deleted
+afterwards) and "Network guard: 0 calls attempted." The result goes to the
+"package" section of docs/RESULTS.md.
 
 If the build fails twice, do not keep retrying on demo day: ship the
 development build (run_greenray.bat) and say so in docs/DISCLOSURES.md.
@@ -99,9 +100,11 @@ def smoke_test() -> tuple[bool, float, str]:
     logs = EXE.parent / "logs"
     shutil.rmtree(logs, ignore_errors=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("GREENRAY_")}
+    reports = EXE.parent / "reports"
+    shutil.rmtree(reports, ignore_errors=True)
     t0 = time.perf_counter()
     proc = subprocess.run([str(EXE), "--image", str(EXE.parent / "_internal" / "mocks" / "mock_01_water.png"),
-                           "--headless"], capture_output=True, text=True, timeout=300, env=env,
+                           "--headless", "--fixpack"], capture_output=True, text=True, timeout=300, env=env,
                           cwd=str(EXE.parent))
     secs = time.perf_counter() - t0
     out = proc.stdout + proc.stderr
@@ -109,7 +112,14 @@ def smoke_test() -> tuple[bool, float, str]:
     if headless_file.is_file():
         out += headless_file.read_text(encoding="utf-8")
     net_log = logs / "net.log"
-    ok = (proc.returncode == 0 and "RED" in out and "r4a_001" in out
+    fix = sorted(reports.glob("fix_*"))           # the fix pack (P) needs the fonts and the PDF writer
+    fix_ok = bool(fix) and all((fix[0] / n).is_file() for n in
+                               ("rewrite_preview.png", "rewrite_preview.pdf", "supplier_request.txt",
+                                "cards.html", "SHA256SUMS.txt"))
+    if not fix_ok:
+        out += "\nFix pack missing or incomplete in " + str(reports)
+    shutil.rmtree(reports, ignore_errors=True)    # never ship a test fix pack inside dist/
+    ok = (proc.returncode == 0 and "RED" in out and "r4a_001" in out and fix_ok
           and "Network guard: 0 calls attempted." in out
           and (not net_log.exists() or net_log.read_text(encoding="utf-8").strip() == ""))
     return ok, secs, out
@@ -156,7 +166,7 @@ def main(argv=None) -> int:
         sok, ssecs, out = smoke_test()
         print(out[-2000:])
         print(f"Smoke test: {'PASS' if sok else 'FAIL'} ({ssecs:.1f} s including start-up and model load)")
-        lines.append(f"- Smoke test (mock_01, --headless, cold start incl. model load): "
+        lines.append(f"- Smoke test (mock_01, --headless --fixpack, cold start incl. model load): "
                      f"{'PASS' if sok else 'FAIL'}, {ssecs:.1f} s")
         code = 0 if sok else 1
     if not sys.platform.startswith("win"):

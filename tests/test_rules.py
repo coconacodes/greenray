@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 import yaml
@@ -10,6 +11,10 @@ from greenray import config
 from greenray.ocr import normalize
 from greenray.rule_engine import RuleEngine
 from tests.conftest import load
+
+DATA = Path(__file__).resolve().parent / "data"
+PHRASES = yaml.safe_load((DATA / "rule_phrases.yaml").read_text(encoding="utf-8"))
+PARA = yaml.safe_load((DATA / "paraphrases.yaml").read_text(encoding="utf-8"))
 
 
 def _flags(pipeline, name):
@@ -131,52 +136,12 @@ def test_rule_with_mismatched_quote_rejected(tmp_path):
     assert len(eng.skipped) == 7
 
 
-@pytest.mark.parametrize("text", [
-    "Jasmine green tea", "Teh hijau", "Kek hijau pandan", "Unsustainable fishing harms reefs",
-    "Non-biodegradable film", "Net zero by 2040", "Dermatologist approved", "EU Ecolabel certified",
-    "Ecology lesson", "Free delivery", "Green apple flavour",
-    # brutal-test regressions: names, addresses, near-words, seal look-alikes, negations
-    "Made by Lestari Sdn Bhd", "Taman Lestari Putra, Selangor", "No. 5, Jalan Lestari 3, 47100 Puchong",
-    "Dewi Lestari", "Novel oleh Sri Lestari", "SitiLestari",
-    "Dermatologist recommended and approved", "Greenhouse grown, USDA certified", "Decor approved",
-    "Second-hand, quality certified", "Unstainable fabric", "Stainable wood filler",
-    "Isn't carbon neutral", "Isn’t carbon neutral", "Evergreen products", "Go greenhouse",
-    "Unsustainablefishing", "Antisustainable", "Isnotsustainablecotton", "Lestarikan alam",
-    "Kelestarian", "Net zero 2050", "Net zero target", "EcoLeaf",
-    "MadebyLestariSdnBhd", "TamanLestariPutra,Selangor", "No. 5, JalanLestari 3, 47100Puchong",
-])
+@pytest.mark.parametrize("text", PHRASES["not_flagged"])
 def test_not_flagged(engine, text):
     assert engine.match(_phr(text)) == [], text
 
 
-@pytest.mark.parametrize("text,rule", [
-    ("Eco-frlendly packaging", "r4a_001"),          # OCR typo, fuzzy
-    ("Carbonneutral", "r4c_001"),                    # OCR dropped the space
-    ("Our planet-friendly pouch", "r4a_006"),
-    ("PRODUK HIJAU", "r4a_015"),
-    ("Baik untuk alam sekitar", "r4a_016"),
-    ("Climate Positive", "r4c_003"),
-    ("Net zero product", "r4c_005"),
-    ("Bio-based plastic", "r4a_019"),
-    ("Lead-free glaze", "r10a_002"),
-    ("Ocean Kind Certified", "r2a_002"),
-    # OCR glued the claim to the next or previous word
-    ("100%sustainablecotton", "r4b_001"),
-    ("100%sustainablecotton", "r4a_003"),
-    ("ECO-FRIENDLYFORMULA", "r4a_001"),
-    ("Madewithsustainablefarming", "r4a_003"),
-    ("Carbonneutralcompany", "r4c_001"),
-    ("Leadfreepaint", "r10a_002"),
-    ("worstco2neutralharsh", "r4c_001"),
-    # claims added after the brutal test
-    ("Ozone friendly", "r4a_006"), ("Nature friendly", "r4a_006"), ("Ocean friendly", "r4a_006"),
-    ("Eco-conscious brand", "r4a_001"), ("Ecologically sound", "r4a_001"),
-    ("Mesra bumi", "r4a_013"), ("Net zero", "r4c_005"), ("Zero emissions", "r4c_005"),
-    ("Net zero product by 2030", "r4c_005"), ("Carbon free", "r4c_001"), ("CO₂-free", "r4c_001"),
-    ("Bebas CFC", "r10a_001"), ("Tanpa plumbum", "r10a_002"),
-    ("PRODUK LESTARI", "r4a_014"), ("Pembungkusan lestari", "r4a_014"),
-    ("Perjalanan lestari", "r4a_014"), ("Lestari 500 kg", "r4a_014"),
-])
+@pytest.mark.parametrize("text,rule", [tuple(x) for x in PHRASES["flagged"]])
 def test_flagged(engine, text, rule):
     assert rule in {f["rule_id"] for f in engine.match(_phr(text))}, text
 
@@ -254,3 +219,37 @@ def test_verify_quotes_checker(tmp_path):
     q = json.loads(config.QUOTES_PATH.read_text(encoding="utf-8"))["quotes"]["4c"]["quote"]
     assert check_quote(q, text)[0]
     assert not check_quote(q.replace("offsetting", "offset"), text)[0]
+
+
+# ---------------------------------------------------------------- 4a paraphrases
+DEV_LEFT_ON_PURPOSE = {"responsibly made", "conscious choice"}   # do not name the environment
+
+
+@pytest.mark.parametrize("text", [t for t in PARA["dev"] if t not in DEV_LEFT_ON_PURPOSE])
+def test_dev_paraphrase_flagged_4a(engine, text):
+    assert any(f["annex_point"] == "4a" for f in engine.match(_phr(text))), text
+
+
+@pytest.mark.parametrize("text", PARA["clean"])
+def test_paraphrase_lookalike_not_flagged(engine, text):
+    assert engine.match(_phr(text)) == [], text
+
+
+def test_also_regex_is_not_fuzzy(engine):
+    """"plant safe" is one letter from "planet safe": a different word, not an OCR typo."""
+    assert engine.match(_phr("Pet and plant safe")) == []
+    assert [f["rule_id"] for f in engine.match(_phr("Planet safe"))] == ["r4a_008"]
+
+
+def test_also_regex_negated_and_glued(engine):
+    assert engine.match(_phr("Not good for the planet")) == []
+    assert [f["rule_id"] for f in engine.match(_phr("Goodfortheplanet"))] == ["r4a_006"]
+
+
+def test_bad_also_regex_rejected(tmp_path):
+    rules = yaml.safe_load(config.RULES_PATH.read_text(encoding="utf-8"))
+    rules["rules"] = [dict(rules["rules"][0], also_regex=["(unclosed"]), rules["rules"][1]]
+    p = tmp_path / "rules.yaml"
+    p.write_text(yaml.safe_dump(rules), encoding="utf-8")
+    eng = RuleEngine(rules_path=p)
+    assert [r.id for r in eng.rules] == ["r4a_002"] and "also_regex" in eng.skipped[0][1]

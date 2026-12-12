@@ -79,7 +79,7 @@ def download_sources() -> list[str]:
         if dst.is_file() and dst.stat().st_size > 10_000:
             continue
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "GreenRay-setup/0.2"})
+            req = urllib.request.Request(url, headers={"User-Agent": "GreenRay-setup/0.3"})
             with urllib.request.urlopen(req, timeout=60) as resp:
                 data = resp.read()
             if len(data) < 10_000:

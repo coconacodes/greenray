@@ -1,0 +1,82 @@
+# Phrases the rule engine must NOT flag, and phrases it must flag with a given rule.
+# Used by tests/test_rules.py, tools/check_paraphrases.py and tools/check_rewrites.py.
+
+not_flagged:
+  - "Jasmine green tea"
+  - "Teh hijau"
+  - "Kek hijau pandan"
+  - "Unsustainable fishing harms reefs"
+  - "Non-biodegradable film"
+  - "Net zero by 2040"
+  - "Dermatologist approved"
+  - "EU Ecolabel certified"
+  - "Ecology lesson"
+  - "Free delivery"
+  - "Green apple flavour"
+  # brutal-test regressions: names, addresses, near-words, seal look-alikes, negations
+  - "Made by Lestari Sdn Bhd"
+  - "Taman Lestari Putra, Selangor"
+  - "No. 5, Jalan Lestari 3, 47100 Puchong"
+  - "Dewi Lestari"
+  - "Novel oleh Sri Lestari"
+  - "SitiLestari"
+  - "Dermatologist recommended and approved"
+  - "Greenhouse grown, USDA certified"
+  - "Decor approved"
+  - "Second-hand, quality certified"
+  - "Unstainable fabric"
+  - "Stainable wood filler"
+  - "Isn't carbon neutral"
+  - "Isn’t carbon neutral"
+  - "Evergreen products"
+  - "Go greenhouse"
+  - "Unsustainablefishing"
+  - "Antisustainable"
+  - "Isnotsustainablecotton"
+  - "Lestarikan alam"
+  - "Kelestarian"
+  - "Net zero 2050"
+  - "Net zero target"
+  - "EcoLeaf"
+  - "MadebyLestariSdnBhd"
+  - "TamanLestariPutra,Selangor"
+  - "No. 5, JalanLestari 3, 47100Puchong"
+
+flagged:   # [text, rule id that must be among the flags]
+  # OCR typo, fuzzy; OCR dropped the space; plain claims
+  - ["Eco-frlendly packaging", r4a_001]
+  - ["Carbonneutral", r4c_001]
+  - ["Our planet-friendly pouch", r4a_006]
+  - ["PRODUK HIJAU", r4a_015]
+  - ["Baik untuk alam sekitar", r4a_016]
+  - ["Climate Positive", r4c_003]
+  - ["Net zero product", r4c_005]
+  - ["Bio-based plastic", r4a_019]
+  - ["Lead-free glaze", r10a_002]
+  - ["Ocean Kind Certified", r2a_002]
+  # OCR glued the claim to the next or previous word
+  - ["100%sustainablecotton", r4b_001]
+  - ["100%sustainablecotton", r4a_003]
+  - ["ECO-FRIENDLYFORMULA", r4a_001]
+  - ["Madewithsustainablefarming", r4a_003]
+  - ["Carbonneutralcompany", r4c_001]
+  - ["Leadfreepaint", r10a_002]
+  - ["worstco2neutralharsh", r4c_001]
+  # claims added after the brutal test
+  - ["Ozone friendly", r4a_006]
+  - ["Nature friendly", r4a_006]
+  - ["Ocean friendly", r4a_006]
+  - ["Eco-conscious brand", r4a_001]
+  - ["Ecologically sound", r4a_001]
+  - ["Mesra bumi", r4a_013]
+  - ["Net zero", r4c_005]
+  - ["Zero emissions", r4c_005]
+  - ["Net zero product by 2030", r4c_005]
+  - ["Carbon free", r4c_001]
+  - ["CO₂-free", r4c_001]
+  - ["Bebas CFC", r10a_001]
+  - ["Tanpa plumbum", r10a_002]
+  - ["PRODUK LESTARI", r4a_014]
+  - ["Pembungkusan lestari", r4a_014]
+  - ["Perjalanan lestari", r4a_014]
+  - ["Lestari 500 kg", r4a_014]

@@ -7,9 +7,10 @@
 
 Speech is offline: Windows SAPI through PowerShell on the laptop, espeak on
 Linux if installed, otherwise the lines are printed. The app runs the demo
-flow from docs/DEMO_SCRIPT.md on the mock packs: a flagged pack, flag 1, save
-the report (S), a clean pack, the blurred pack. Each step checks the screen
-the audience would see. A line that is too long for its slot at 150 words a
+flow from docs/DEMO_SCRIPT.md on the mock packs: a flagged pack (SPACE), print
+this instead (R), pack the fix (P), the struck line, the report cards (S),
+typed wording (T), the blurred pack. Each step checks the screen the audience
+would see. A line that is too long for its slot at 150 words a
 minute is reported before the run starts.
 
 Exit code 0 when every step showed the expected screen, 1 otherwise.
@@ -35,7 +36,7 @@ class Step:
     start: float                 # seconds into the demo
     end: float
     say: str
-    action: str | None = None    # scan / select / report
+    action: str | None = None    # scan / rewrite / fixpack / select / report / type
     arg: object = None
     do_at: float | None = None   # when the action happens (default: start)
     expect: str | None = None    # screen the audience should see after the action
@@ -45,20 +46,23 @@ class Step:
 def script() -> list[Step]:
     """The 60 seconds, in the same words as docs/DEMO_SCRIPT.md."""
     return [
-        Step(0, 8, "Since 27 September, the EU restricts words like 'eco-friendly' and offset-based "
-                   "'carbon neutral' on packs. This laptop is offline."),
-        Step(8, 13, "Pick any pack. Hold it in the box.", "scan", "mock_01_water.png", do_at=11,
+        Step(0, 3, "Green claims the EU now restricts. Watch.", "scan", "mock_01_water.png", do_at=1,
              expect="FLAGGED"),
-        Step(13, 22, "Red means restricted wording. Here is the exact rule, Annex I point 4a, quoted "
-                     "from the Directive, with the fix.", "select", 0, do_at=15, expect="FLAGGED"),
-        Step(22, 30, "Press S: an offline report with the image fingerprint and the rulebook version, "
-                     "for whoever signs off the pack.", "report", None, do_at=23, expect="REPORT"),
-        Step(30, 39, "Now you press Space on this one. Nothing flagged, and it says this is not a "
-                     "certificate.", "scan", "clean_01_greentea.png", do_at=33, expect="NOTHING_FLAGGED"),
-        Step(39, 47, "And if it can't read clearly, it refuses to guess.", "scan", "unreadable_blur.png",
+        Step(3, 8, "Red is restricted. R shows what to print instead.", "rewrite", None, do_at=4,
+             expect="REWRITE"),
+        Step(8, 15, "P packs the fix: a preview, a letter asking the supplier for the evidence, "
+                    "and checksums.", "fixpack", None, do_at=9, expect="FIXPACK"),
+        Step(15, 20, "Eco-friendly is struck. The blanks need numbers only you can prove.", "select", 0,
+             do_at=16, expect="REWRITE"),
+        Step(20, 30, "AI reads the pack. Rules judge. You decide. Every flag traces to your pixels, a "
+                     "rule, the Annex I words and the EUR-Lex link.", "report", None, do_at=21,
+             expect="REPORT"),
+        Step(30, 40, "No pack in hand? Press T and type the wording. Same 31 rules, checked as you "
+                     "type.", "type", "Carbon neutral", do_at=32, expect="TYPED"),
+        Step(40, 48, "And if it can't read clearly, it refuses to guess.", "scan", "unreadable_blur.png",
              do_at=42, expect="UNREADABLE"),
-        Step(47, 60, "It's a prototype: 31 cited rules, tested on our mock packs, not yet on real shop "
-                     "products. A person always decides."),
+        Step(48, 60, "A prototype, fully offline: 31 cited rules, tested on our own mock packs, not yet "
+                     "on real shop products. A person decides."),
     ]
 
 
@@ -158,6 +162,8 @@ def run(steps: list[Step], speed: float = 1.0, silent: bool = False, open_report
     def act(step: Step) -> None:
         if step.action == "scan":
             log(f"DO   SPACE on {step.arg}")
+            if window.type_bar.isVisible():
+                window.close_type_bar()
             if camera is not None:
                 camera.cap.image = load_image(config.MOCKS_DIR / step.arg)   # swap the pack in front of the lens
                 window.new_scan()
@@ -166,16 +172,37 @@ def run(steps: list[Step], speed: float = 1.0, silent: bool = False, open_report
                 window.scan_image(load_image(config.MOCKS_DIR / step.arg))
             state = window.result.state if window.result else "none"
             step.result = {"state": state, "ok": state == step.expect}
+        elif step.action == "rewrite":
+            log("DO   press R")
+            window.toggle_rewrite()
+            ok = window.rewrite_mode and window.last_preview is not None
+            step.result = {"state": "REWRITE (print this instead)" if ok else "no rewrite shown", "ok": ok}
+        elif step.action == "fixpack":
+            log("DO   press P")
+            from greenray.fixpack import verify
+            path = window.pack_fix()
+            ok = bool(path and path.is_dir() and not verify(path))
+            step.result = {"state": f"FIXPACK {path.name}" if path else "no fix pack", "ok": ok}
         elif step.action == "select":
             log(f"DO   press {step.arg + 1}")
             window.select_flag(step.arg)
             ok = window.overlay.selected == step.arg and window.stack.currentWidget() is window.result_page
-            step.result = {"state": "FLAGGED" if ok else "no flag shown", "ok": ok}
+            if step.expect == "REWRITE":
+                ok = ok and window.rewrite_mode
+            step.result = {"state": step.expect if ok else "no flag shown", "ok": ok}
         elif step.action == "report":
             log("DO   press S")
             path = window.save_report()
-            step.result = {"state": f"report {path.name}" if path else "no report",
-                           "ok": bool(path and path.is_file())}
+            cards = path.read_text(encoding="utf-8").count('<section class="card">') if path else 0
+            step.result = {"state": f"report {path.name}, {cards} card(s)" if path else "no report",
+                           "ok": bool(path and path.is_file() and cards)}
+        elif step.action == "type":
+            log(f"DO   press T, type '{step.arg}'")
+            window.open_type_bar()
+            window.type_bar.edit.setText(step.arg)
+            result = window.check_typed()
+            ok = bool(result and result.source == "typed" and result.state == "FLAGGED")
+            step.result = {"state": "TYPED " + (result.state if result else "none"), "ok": ok}
         log(f"SEE  {step.result.get('state')}  ({'ok' if step.result.get('ok') else 'NOT AS SCRIPTED'})")
 
     def tick() -> None:
@@ -234,10 +261,10 @@ def main(argv=None, pipeline=None) -> int:
     ok, wall = run(steps, speed=args.speed, silent=args.silent, open_report=not args.no_open,
                    camera_file=args.camera_file, pipeline=pipeline, show=not args.hidden)
     print("")
-    print(f"{'Step':<5}{'Slot':<10}{'Action':<32}{'Screen':<34}OK")
+    print(f"{'Step':<5}{'Slot':<10}{'Action':<32}{'Screen':<46}OK")
     for i, s in enumerate(steps, 1):
         act = f"{s.action} {s.arg if s.arg is not None else ''}".strip() if s.action else "-"
-        print(f"{i:<5}{f'{s.start:.0f}-{s.end:.0f} s':<10}{act:<32}{str(s.result.get('state', '-')):<34}"
+        print(f"{i:<5}{f'{s.start:.0f}-{s.end:.0f} s':<10}{act:<32}{str(s.result.get('state', '-')):<46}"
               f"{'yes' if s.result.get('ok') or not s.action else 'NO'}")
     target = TOTAL_S / args.speed
     print(f"\nWall time {wall:.1f} s (target {target:.1f} s at x{args.speed:g}).")

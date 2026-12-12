@@ -7,7 +7,7 @@ clean pack (e.g. green tea), the printed hostile questions. App started with
 
 Before any number is spoken, check it against [RESULTS.md](RESULTS.md).
 
-Rehearse with `venv\Scripts\python tools\rehearse.py`: it speaks the seven
+Rehearse with `venv\Scripts\python tools\rehearse.py`: it speaks the eight
 lines below (offline Windows voice) and drives the app through the same flow
 on the mock packs, with a 60-second clock in the window title. Use `--silent`
 to print the lines instead. The spoken lines live in `tools/rehearse.py`; a
@@ -20,7 +20,9 @@ offline, and marks wording restricted by the EU green-claims law with the exact
 rule. We have not yet tested it on real shop products, and the Windows
 packaged build is not yet tested on this laptop. Our demo shows the rule engine on our mock packs and on any pack you
 choose. If you ask us for an accuracy figure on real products, we will tell you
-it is not ready. We would rather show you what works than pretend."
+it is not ready. The rewrites we show are templates with blanks for evidence
+only you hold; they are checked against our own rules, and a lawyer decides.
+We would rather show you what works than pretend."
 
 (Once tools/eval_real.py has run on real packs, replace the second sentence
 with the measured result from RESULTS.md. Once scripts\package.py has passed on
@@ -28,18 +30,34 @@ this laptop, drop the packaged-build clause.)
 
 ## The 60 seconds
 
+The one sentence to remember: **"AI reads the pack. Rules judge. You decide.
+Every flag traces to your pixels, a rule, the Annex I words and the EUR-Lex
+link, and nothing leaves the laptop."**
+
 | Time | Say | Do |
 |---|---|---|
-| 0-8 s | "Since 27 September, the EU restricts words like 'eco-friendly' and offset-based 'carbon neutral' on packs. This laptop is offline." | Point to the Wi-Fi-off icon and the footer "Offline — verified by network guard". |
-| 8-13 s | "Pick any pack. Hold it in the box." | Judge's pick under the lamp, inside the dashed box. Press SPACE (at about 11 s). |
-| 13-22 s | "Red means restricted wording. Here is the exact rule, Annex I point 4a, quoted from the Directive, with the fix." | Press 1. The side panel shows the reason, the fix and the quote. |
-| 22-30 s | "Press S: an offline report with the image fingerprint and the rulebook version, for whoever signs off the pack." | Press S. The report opens in the browser as a local file. |
-| 30-39 s | "Now you press Space on this one. Nothing flagged, and it says this is not a certificate." | Hand over the clean pack. It shows "Nothing flagged by our 31 rules. This is not a compliance certificate." |
-| 39-47 s | "And if it can't read clearly, it refuses to guess." | Tilt a glossy pack into the glare, or press L and load `mocks\unreadable_blur.png`. It shows UNREADABLE with the raw text it read, and the tilt hint. |
-| 47-60 s | "It's a prototype: 31 cited rules, tested on our mock packs, not yet on real shop products. A person always decides." | Stop. |
+| 0-3 s | "Green claims the EU now restricts. Watch." | Pack in the dashed box under the lamp (the water bottle, or the judge's pick). Press SPACE (at about 1 s). |
+| 3-8 s | "Red is restricted. R shows what to print instead." | Press R. The claim is struck through on the photo; the band underneath shows the numbered rewrite with its blanks in amber. |
+| 8-15 s | "P packs the fix: a preview, a letter asking the supplier for the evidence, and checksums." | Press P. The fix folder opens: rewrite_preview.png and .pdf, supplier_request.txt, cards.html, SHA256SUMS.txt. |
+| 15-20 s | "Eco-friendly is struck. The blanks need numbers only you can prove." | Press 1. Point at the side panel: PRINT THIS INSTEAD, the struck wording, the rewrite and its re-check line. |
+| 20-30 s | "AI reads the pack. Rules judge. You decide. Every flag traces to your pixels, a rule, the Annex I words and the EUR-Lex link." | Press S. Scroll the report to the card: the crop with its SHA-256, then the six lines (Pixels, Rule, Quote, Source, Checked, Rulebook). |
+| 30-40 s | "No pack in hand? Press T and type the wording. Same 31 rules, checked as you type." | Press T, type "Carbon neutral". The flag appears as you type. ESC closes the bar. |
+| 40-48 s | "And if it can't read clearly, it refuses to guess." | Tilt a glossy pack into the glare, or press L and load `mocks\unreadable_blur.png`. It shows UNREADABLE with the raw text it read, and the tilt hint. |
+| 48-60 s | "A prototype, fully offline: 31 cited rules, tested on our own mock packs, not yet on real shop products. A person decides." | Point to the Wi-Fi-off icon and the footer. Stop. |
 
-Keys: SPACE scan · 1-9 flag · S save report · C compare two packs · H tall pack
-(two halves) · L load photo · F11 full screen · ESC cancel / exit comparison.
+Keys: SPACE scan · R print this instead · P pack the fix · T type to check ·
+1-9 flag · S save report (with cards) · C compare two packs · H tall pack (two
+halves) · L load photo · F11 full screen · ESC close the type bar / leave the
+rewrites / cancel / exit comparison.
+
+What the rewrite is, in one breath if asked: "It's the rule's own template,
+not generated text. Before it is shown, GreenRay fills the blanks with sample
+numbers and checks it against the same 31 rules; if any rule still flags it, no
+rewrite is shown. The blanks need evidence a camera can't see, and whether that
+evidence is enough is for your lawyer."
+
+If a judge hands you a clean pack: press SPACE. "Nothing flagged by our 31
+rules. That's not a certificate, just nothing for a reviewer to check."
 
 If a judge asks to compare two packs, press C: the current result becomes Pack
 A, scan Pack B, and the screen counts the flagged wording on each. Say: "This
@@ -65,7 +83,7 @@ is not a green ranking. It counts wording to check." ESC goes back.
 | "Is it true?" | "Out of scope: truth needs evidence a camera can't see." | Open "See limits" from a NOTHING FLAGGED screen, or show the Limits slide. |
 | Tall pack, text cut off | "It reads tall packs in two halves." | Press H, SPACE for the top half, SPACE for the bottom half. |
 
-## 15 hostile questions
+## 17 hostile questions
 
 1. **"Is this legal advice?"** "No. It's a pre-check. A person decides."
 2. **"Where is the AI?"** "The OCR is a neural model that reads printed text from the camera. The legal verdict is rules, on purpose, because a legal verdict must be explainable."
@@ -81,4 +99,6 @@ is not a green ranking. It counts wording to check." ESC goes back.
 12. **"It's EU law. Why Malaysia?"** "It applies to anything sold in the EU. The EU bought 30.3 billion euros of Malaysian goods in 2025, and Malaysian factories print the packs."
 13. **"What if they have the EU Ecolabel?"** "Then 'eco-friendly' can be lawful. If it reads 'EU Ecolabel' and a licence code, the flag drops to amber: verify the licence."
 14. **"Can it tell if a claim is true?"** "No. It checks wording against the law. Truth needs evidence a camera can't see."
-15. **"Did you build this in one day?"** "The prototype, yes, and we label it as one. That's why we show you what's not built."
+15. **"Is the rewrite guaranteed to pass?"** "No. It passes our own 31 rules with sample numbers in the blanks, and nothing more. The blanks need your evidence; your lawyer decides if it is enough."
+16. **"Can I print the preview?"** "No: it is stamped 'Rewrite preview on a webcam photo. Not print artwork.' Your designer makes the artwork."
+17. **"Did you build this in one day?"** "The prototype, yes, and we label it as one. That's why we show you what's not built."

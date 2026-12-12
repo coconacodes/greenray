@@ -8,6 +8,12 @@ links, so opening the report makes no network request.
 Each report records what is needed to reproduce it: the SHA-256 of the frozen
 frame, the rulebook version and the SHA-256 of rules.yaml and quotes.json,
 the GreenRay version, the time, and the network guard line.
+
+Cards (Rewrite and Prove): after the summary, one printable card per flag, each
+on its own page: a crop of the frozen frame (the flag's box plus 8 px) with the
+crop's own SHA-256, what to print instead and its re-check status, the evidence
+the blanks need, the six-line evidence chain, and the lines GreenRay could not
+check. A lawyer or supplier can check one claim from one page.
 """
 from __future__ import annotations
 
@@ -18,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 from jinja2 import Environment
+from markupsafe import Markup, escape
 
 from . import __version__, config
 
@@ -50,6 +57,16 @@ TEMPLATE = """<!DOCTYPE html>
   .muted { color: #555; }
   .summary { font-size: 20px; font-weight: 700; background: #eef; padding: 10px 14px; }
   footer { margin-top: 32px; border-top: 2px solid #bbb; padding-top: 10px; }
+  .card { break-before: page; page-break-before: always; border: 2px solid #333; padding: 14px 18px;
+          margin: 28px 0; }
+  .card h3 { font-size: 22px; margin: 0 0 8px; }
+  .card h4 { font-size: 18px; margin: 14px 0 4px; }
+  .card img.crop { max-height: 220px; }
+  .rewrite { font-size: 22px; font-weight: 700; }
+  .blank { color: #8d5a00; }
+  s.struck { color: #d32f2f; }
+  .chain th { width: 110px; }
+  @media print { .card { border: none; margin: 0; } details { display: none; } }
 </style>
 </head>
 <body>
@@ -73,7 +90,7 @@ The pack may carry claims our rules do not yet cover.</p>
 {% endif %}
 <p><img alt="Frozen frame of {{ pack.name }} with the flagged wording boxed" src="data:image/png;base64,{{ pack.image_b64 }}"></p>
 <p class="muted">Boxes: R = RED (restricted wording), A = AMBER (check the evidence), ? = unreadable text.
-Frozen frame SHA-256: <span class="mono">{{ pack.sha256 }}</span></p>
+Frozen frame SHA-256: <span class="mono">{{ pack.sha256 or "none: typed text, not a pack photo" }}</span></p>
 {% if pack.flags %}
 <table>
 <tr><th>#</th><th>Severity</th><th>Wording</th><th>Annex I point · rule</th><th>Why, and what to change</th></tr>
@@ -102,6 +119,35 @@ Frozen frame SHA-256: <span class="mono">{{ pack.sha256 }}</span></p>
 <p class="muted">Frames used: {{ pack.frames_used }}{% if pack.ocr_retry %} · OCR retry: {{ pack.ocr_retry }}{% endif %}
  · OCR {{ "%.2f"|format(pack.ocr_s) }} s · total {{ "%.2f"|format(pack.total_s) }} s</p>
 {% endfor %}
+{% for pack in packs %}{% for c in pack.cards %}
+<section class="card">
+<h3>Card {{ loop.index }} of {{ pack.cards|length }} · {{ pack.name }} · <span class="badge b-{{ c.severity }}">{{ c.letter }} {{ c.badge }}</span> “{{ c.matched }}”</h3>
+{% if c.crop_b64 %}
+<p><img class="crop" alt="Crop of the frozen frame around “{{ c.matched }}”" src="data:image/png;base64,{{ c.crop_b64 }}"></p>
+<p class="muted">Crop of the frozen frame: the flag's box plus 8 px. Crop PNG SHA-256: <span class="mono">{{ c.crop_sha }}</span></p>
+{% else %}
+<p class="muted">No photo: typed text, not a pack photo.</p>
+{% endif %}
+<h4>Print this instead</h4>
+<p class="rewrite"><s class="struck">{{ c.struck }}</s> → {{ c.rewrite }}</p>
+<p><i>{{ c.status }}</i></p>
+{% if c.evidence %}
+<table>
+<tr><th>Blank</th><th>Evidence it needs (GreenRay cannot see it)</th></tr>
+{% for b, t in c.evidence %}<tr><td class="blank"><b>{{ b }}</b></td><td>{{ t }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+<h4>Where this flag comes from</h4>
+<table class="chain">
+{% for k, v in c.chain %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>
+{% endfor %}
+</table>
+<h4>{{ c.not_checked_line }}</h4>
+{% if c.not_checked %}<ul>{% for p in c.not_checked %}<li>{{ "%.2f"|format(p.confidence) }} “{{ p.text }}”</li>{% endfor %}</ul>{% endif %}
+<p class="muted">{{ disclaimer }}</p>
+</section>
+{% endfor %}{% endfor %}
 <footer>
 <p><b>{{ disclaimer }}</b></p>
 <table>
@@ -168,13 +214,65 @@ def _png_b64(image: np.ndarray) -> str:
     return base64.b64encode(buf.tobytes()).decode("ascii")
 
 
-def _pack(result, name: str) -> dict:
+CROP_PAD_PX = 8
+
+
+def crop_png(image: np.ndarray, box, pad: int = CROP_PAD_PX) -> tuple[bytes, str]:
+    """PNG bytes of the frame around a box (plus pad px), and their SHA-256."""
+    import cv2
+    h, w = image.shape[:2]
+    x1, y1, x2, y2 = box
+    x1, y1 = max(0, int(np.floor(x1)) - pad), max(0, int(np.floor(y1)) - pad)
+    x2, y2 = min(w, int(np.ceil(x2)) + pad), min(h, int(np.ceil(y2)) + pad)
+    if x2 <= x1 or y2 <= y1:
+        x1, y1, x2, y2 = 0, 0, w, h
+    ok, buf = cv2.imencode(".png", image[y1:y2, x1:x2])
+    data = buf.tobytes() if ok else b""
+    return data, hashlib.sha256(data).hexdigest()
+
+
+def rewrite_markup(text: str | None) -> Markup:
+    """The rewrite with its [blanks] in amber; everything escaped."""
+    import re
+    if not text:
+        return Markup("<i>(no rewrite shown)</i>")
+    return Markup("").join(Markup('<b class="blank">{}</b>').format(part) if part.startswith("[")
+                           else escape(part) for part in re.split(r"(\[[^\]]*\])", text) if part)
+
+
+def cards(result, rules_sha: str) -> list[dict]:
+    """One printable card per flag (Rewrite and Prove)."""
+    from .rewrite import evidence_chain, for_flag, not_checked, not_checked_line
+    if not config.REWRITE_ENABLED or result.state != "FLAGGED":
+        return []
+    out = []
+    missed = not_checked(result)
+    for i, f in enumerate(result.flags):
+        rw = for_flag(result.rewrites, i)
+        crop_b64 = crop_sha = ""
+        if getattr(result, "source", "image") != "typed":
+            data, crop_sha = crop_png(result.image, f["box"])
+            crop_b64 = base64.b64encode(data).decode("ascii")
+        out.append({"severity": f["severity"], "letter": config.SEVERITY_LETTER[f["severity"]],
+                    "badge": config.SEVERITY_BADGE[f["severity"]], "matched": f["matched"],
+                    "crop_b64": crop_b64, "crop_sha": crop_sha,
+                    "struck": " / ".join(rw.struck) if rw else f["matched"],
+                    "rewrite": rewrite_markup(rw.text if rw else None),
+                    "rewrite_text": rw.text if rw else None,
+                    "status": rw.status_line if rw else "", "evidence": rw.evidence if rw else [],
+                    "chain": evidence_chain(f, result, rules_sha),
+                    "not_checked_line": not_checked_line(result), "not_checked": missed})
+    return out
+
+
+def _pack(result, name: str, rules_sha: str = "") -> dict:
     flagged = result.state == "FLAGGED"
     flags = []
     for f in result.flags if flagged else []:
         flags.append({**f, "letter": config.SEVERITY_LETTER[f["severity"]],
                       "badge": config.SEVERITY_BADGE[f["severity"]]})
     return {
+        "cards": cards(result, rules_sha or file_sha256(config.RULES_PATH)),
         "name": name, "state": result.state, "state_text": STATE_TEXT.get(result.state, result.state),
         "red": result.count("RED"), "amber": result.count("AMBER"),
         "unreadable_reason": REASON_TEXT.get(result.unreadable_reason, result.unreadable_reason),
@@ -192,15 +290,17 @@ def render(results, comparison=None, now: dt.datetime | None = None) -> str:
     if not isinstance(results, (list, tuple)):
         results = [results]
     now = now or dt.datetime.now()
-    names = ["Pack A", "Pack B"] if len(results) == 2 else ["Pack"]
+    names = ["Pack A", "Pack B"] if len(results) == 2 else [
+        "Typed text" if getattr(results[0], "source", "image") == "typed" else "Pack"]
     first = results[0]
+    rules_sha = file_sha256(config.RULES_PATH)
     env = Environment(autoescape=True, trim_blocks=True, lstrip_blocks=True)
     html = env.from_string(TEMPLATE).render(
         stamp=now.strftime("%Y-%m-%d %H:%M:%S"), when=now.strftime("%Y-%m-%d %H:%M:%S"),
         version=__version__, disclaimer=config.FOOTER_TEXT, comparison=comparison,
-        packs=[_pack(r, n) for r, n in zip(results, names)],
+        packs=[_pack(r, n, rules_sha) for r, n in zip(results, names)],
         rulebook_version=first.rulebook_version, rule_count=first.rule_count,
-        rules_sha=file_sha256(config.RULES_PATH), quotes_sha=file_sha256(config.QUOTES_PATH),
+        rules_sha=rules_sha, quotes_sha=file_sha256(config.QUOTES_PATH),
         network=network_guard.summary_line())
     check_forbidden(html)
     return html

@@ -10,6 +10,7 @@ next to it exists. `tools\final_check.py` checks the first seven automatically.
 - [ ] Network guard verified with Wi-Fi off — scan with Wi-Fi off, `logs\net.log` empty
 - [ ] Submission package generated with real numbers only — `tools\make_submission.py`
 - [ ] No forbidden phrases in any file — `tools\final_check.py` check 6
+- [ ] R, T and P timed on the demo laptop — `tools\check_rewrites.py`, `tools\check_typecheck.py`, `tools\check_fixpack.py`, each with `--machine "<laptop model>, 16 GB"`
 - [ ] Backup laptop with the same build, tested
 - [ ] Backup camera (USB) tested — `run_greenray.bat --camera 1`
 - [ ] Demo basket with 8 real packs, each labelled on the back
@@ -18,4 +19,4 @@ next to it exists. `tools\final_check.py` checks the first seven automatically.
 - [ ] Wi-Fi physically off during demo rehearsal
 
 Forbidden in anything a judge reads: "compliant", "illegal", "world's first",
-"99%", "reduces CO₂", "fully packaged", "validated", "certified".
+"99%", "reduces CO₂", "fully packaged", "validated", "certified", "greener".

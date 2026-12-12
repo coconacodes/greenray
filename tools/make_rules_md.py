@@ -42,6 +42,18 @@ def _skips(r) -> str:
     return "; ".join(out) or "-"
 
 
+def _print_instead(r) -> str:
+    """The rule's rewrite (R key), and the packaging variant if it has one."""
+    if not r.rewrite:
+        return "(none: rewrite failed its check)"
+    out = r.rewrite
+    if r.rewrite_packaging:
+        out += "; on a pack part: " + r.rewrite_packaging.replace("{noun}", "[Bottle/Pouch/...]")
+    if r.rewrite_note:
+        out += f" ({r.rewrite_note})"
+    return out.replace("|", "\\|")
+
+
 def render() -> str:
     eng = RuleEngine()
     out = [f"# GreenRay rules (rulebook v{eng.version}, {len(eng.rules)} rules)", "",
@@ -56,19 +68,32 @@ def render() -> str:
            "Matching: spaces the OCR dropped are ignored (\"Carbonneutral\"); a claim the OCR glued "
            "to the next word (\"100%sustainablecotton\") still matches when the glued part is a "
            "separate word of 4+ letters; OCR typos match with at most one changed letter (two for "
-           "long patterns). A match right after a negation (not, non, isn't, bukan, tidak) is skipped.", "",
+           "long patterns). A match right after a negation (not, non, isn't, bukan, tidak) is skipped. "
+           "Word-family regexes (\"kind to the planet\", \"good for our earth\") are never fuzzy, so "
+           "\"plant safe\" is not \"planet safe\".", "",
+           "Print instead (R key): each rule's rewrite. [Blanks] are filled by the trader from "
+           "their own evidence; GreenRay cannot see it. Before a rewrite is shown it is re-checked "
+           "against these rules with sample numbers in the blanks (greenray/rewrite.py), and "
+           "withheld if any rule still flags it RED or another rule flags it. The blanks and the "
+           "evidence each needs are listed at the end. Templates are English only.", "",
            "Not rules, on purpose: bare \"green\" and bare \"hijau\" (colours and flavours), "
            "\"non-toxic\" (not point 10a), company targets such as \"net zero by 2040\" "
            "(Article 6(2)(d), not checked).", ""]
     for key, title in GROUPS:
         rules = [r for r in eng.rules if r.group == key]
         out += [f"## {title} ({len(rules)})", "",
-                "| Rule | Wording matched | Severity | Context | Not matched when |",
-                "|---|---|---|---|---|"]
+                "| Rule | Wording matched | Severity | Context | Not matched when | Print instead |",
+                "|---|---|---|---|---|---|"]
         for r in rules:
             pats = ", ".join(f"`{p}`" for p in r.patterns) if r.pattern_type == "exact" else "seal-style regex: `" + r.patterns[0].replace("|", "\\|") + "`"
-            out.append(f"| {r.id} | {pats} | {r.severity} | {', '.join(r.context) or '-'} | {_skips(r)} |")
+            if r.also_patterns:
+                pats += "; also word families " + ", ".join(_code(x) for x in r.also_patterns)
+            out.append(f"| {r.id} | {pats} | {r.severity} | {', '.join(r.context) or '-'} | {_skips(r)} "
+                       f"| {_print_instead(r)} |")
         out.append("")
+    out += ["## Blanks and the evidence each needs", ""]
+    out += [f"- **{b}**: {t}" for b, t in eng.blanks.items()]
+    out += [""]
     out += ["## Quotes (verified excerpts of Annex I)", ""]
     for qid, q in eng.quotes.items():
         out += [f"- **{qid}**: “{q['quote']}” ({q['status']}; machine check: {q.get('machine_check', 'n/a')})"]

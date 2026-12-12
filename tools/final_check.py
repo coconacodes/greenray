@@ -9,7 +9,8 @@ or the exact list of failures:
  2. real packs  tools/eval_real.py on real_packs/: at least 10 packs, recall >= 0.70,
                 at most 2 false flags per 10 packs (writes RESULTS.md 'real')
  3. speed       tools/bench.py: camera-mode median <= 5 s (writes RESULTS.md 'speed')
- 4. demo flow   the app, off screen: mock 01 -> flags -> S report -> clean pack ->
+ 4. demo flow   the app, off screen: mock 01 -> flags -> S report -> R rewrite ->
+                P fix pack (checksums match) -> T typed "Carbon neutral" -> clean pack ->
                 NOTHING FLAGGED -> blurred pack -> UNREADABLE
  5. network     logs/net.log is empty after the demo flow
  6. submission  tools/make_submission.py regenerates the 6 files with no forbidden phrase
@@ -112,6 +113,22 @@ def demo_flow(reports_dir: Path) -> tuple[bool, str]:
         path = window.save_report()
         step("S report", bool(path and path.is_file() and r.image_sha256 in path.read_text(encoding="utf-8")),
              path.name if path else "not saved")
+        if config.REWRITE_ENABLED:
+            window.toggle_rewrite()
+            shown = [rw for rw in r.rewrites if rw.text]
+            step("R rewrite", window.rewrite_mode and window.last_preview is not None and bool(shown),
+                 f"{len(shown)} rewrite(s) shown, preview drawn")
+            window.toggle_rewrite()
+            from greenray.fixpack import verify
+            fix = window.pack_fix()
+            step("P fix pack", bool(fix and fix.is_dir() and not verify(fix)),
+                 f"{fix.name}, checksums match" if fix else "not saved")
+            window.open_type_bar()
+            window.type_bar.edit.setText("Carbon neutral")
+            typed = window.check_typed()
+            window.close_type_bar()
+            step("T typed", bool(typed and typed.source == "typed" and typed.state == "FLAGGED"),
+                 f"{typed.state if typed else 'none'}, {typed.count('RED') if typed else 0} RED")
         window.scan_image(load_image(config.MOCKS_DIR / "clean_01_greentea.png"))
         step("clean pack", window.result.state == "NOTHING_FLAGGED"
              and window.stack.currentWidget() is window.nothing, window.result.state)
@@ -205,7 +222,7 @@ def main(argv=None) -> int:
     run("Real packs: >= 10, recall >= 0.70, <= 2 false flags per 10", check_real_packs, machine)
     run("Speed: camera median <= 5 s", check_speed, machine)
     with tempfile.TemporaryDirectory() as tmp:
-        run("Demo flow: mock 01 -> flags -> S -> clean -> blurred", demo_flow, Path(tmp))
+        run("Demo flow: mock 01 -> flags -> S -> R -> P -> T -> clean -> blurred", demo_flow, Path(tmp))
     run("Network: logs/net.log empty after the demo flow", check_netlog)
     run("Submission: 6 files, no forbidden phrases", check_submission)
     run("Packaged Windows build tested", check_packaged)

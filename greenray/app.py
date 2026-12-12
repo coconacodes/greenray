@@ -8,11 +8,14 @@
     python -m greenray.app --camera-file p.png   rehearse: serve a photo as if it were a webcam
     python -m greenray.app --compare a.png b.png [--headless]   compare the wording on two packs
     python -m greenray.app --image p.png --headless --report    also save reports/<time>.html
+    python -m greenray.app --image p.png --headless --fixpack   also save reports/fix_<time>/
+    python -m greenray.app --text "Eco-friendly bottle" [--headless]   type to check
 
-Keys: SPACE scan / new scan, 1-9 jump to flag N, L load photo, H two-half
-capture (tall packs), C compare two packs, S save an offline HTML report,
-F11 full screen, ESC cancel / exit
-comparison / close.
+Keys: SPACE scan / new scan, 1-9 jump to flag N, R print this instead (rewrites
+and the evidence chain), P pack the fix (a folder for the supplier), T type to
+check (typed wording, no camera), L load photo, H two-half capture (tall packs),
+C compare two packs, S save an offline HTML report, F11 full screen,
+ESC close the type bar / leave rewrites / cancel / exit comparison / close.
 """
 from __future__ import annotations
 
@@ -92,8 +95,10 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
 
     from .compare import compare
     from .overlay import (CompareView, FlagOverlay, Footer, LimitsView, NothingFlaggedView,
-                          PreviewView, SidePanel, UnreadableView, hint_bar, note_bar)
+                          PreviewView, SidePanel, TypeBar, UnreadableView, hint_bar, note_bar)
     from .pipeline import FLAGGED, NOTHING_FLAGGED, format_console
+    from .report import file_sha256
+    from .rewrite import evidence_chain, for_flag, not_checked_line, preview
 
     class MainWindow(QMainWindow):
         def __init__(self):
@@ -109,6 +114,10 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
             self.compare_mode = False            # C key
             self.compare_results: list = []
             self.comparison = None
+            self.rewrite_mode = False            # R key
+            self.last_preview = None
+            self.last_fixpack = None
+            self.rules_sha = file_sha256(config.RULES_PATH)
 
             central = QWidget()
             v = QVBoxLayout(central)
@@ -121,7 +130,15 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
             self.note = note_bar()
             self.note.hide()
             self.last_report = None
+            self.type_bar = TypeBar()            # T key
+            self.type_bar.hide()
+            self.type_timer = QTimer(self)
+            self.type_timer.setSingleShot(True)
+            self.type_timer.setInterval(config.TYPE_DEBOUNCE_MS)
+            self.type_timer.timeout.connect(self.check_typed)
+            self.type_bar.edit.textChanged.connect(lambda _t: self.type_timer.start())
             v.addWidget(self.stack, 1)
+            v.addWidget(self.type_bar)
             v.addWidget(self.hint)
             v.addWidget(self.note)
             v.addWidget(self.footer)
@@ -179,6 +196,7 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
                     self.preview.set_status("Camera back. SPACE scan  ·  L load photo")
 
         def new_scan(self):
+            self.set_rewrite_mode(False)
             self.result = None
             self.half_mode, self.half_top = None, []
             self.hint.hide()
@@ -290,6 +308,9 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
             return result
 
         def show_result(self, result):
+            self.rewrite_mode = False
+            self.overlay.boxes_visible = True
+            self.panel.set_mode(False)
             self.result = result
             self.hint.setVisible(result.show_tilt_hint)
             self.note.hide()
@@ -333,8 +354,105 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
         def select_flag(self, index: int):
             if not self.result or not (0 <= index < len(self.result.flags)):
                 return
+            flag, total = self.result.flags[index], len(self.result.flags)
+            if self.rewrite_mode:
+                self._draw_preview(index)
+                self.overlay.select(index)
+                self.panel.set_rewrite(flag, index, total, for_flag(self.result.rewrites, index),
+                                       evidence_chain(flag, self.result, self.rules_sha, short=True),
+                                       not_checked_line(self.result))
+                return
             self.overlay.select(index)
-            self.panel.set_flag(self.result.flags[index], index, len(self.result.flags))
+            self.panel.set_flag(flag, index, total)
+
+        # -------------------------------------------------------------- type to check (T)
+        def open_type_bar(self):
+            """T: type or paste wording; it is checked 50 ms after the last keystroke."""
+            self.half_mode, self.half_top = None, []
+            if self.compare_mode:
+                self.compare_mode, self.compare_results, self.comparison = False, [], None
+            self.type_bar.show()
+            self.type_bar.edit.setFocus()
+            if self.type_bar.edit.text().strip():
+                self.check_typed()
+
+        def close_type_bar(self):
+            self.type_timer.stop()
+            self.type_bar.hide()
+            self.setFocus()
+
+        def check_typed(self):
+            """Check the typed text with the same rules as a scan, and show the result."""
+            text = self.type_bar.edit.text().strip()
+            if not text:
+                self.type_bar.set_idle()
+                return None
+            result = self.pipeline.check_text(text)
+            self.show_result(result)
+            self.type_bar.set_result(result)
+            return result
+
+        # -------------------------------------------------------------- pack the fix (P)
+        def pack_fix(self):
+            """P: write reports/fix_<time>/ (preview PNG + PDF, supplier letter, cards, sums)."""
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+
+            from .fixpack import make_fixpack
+            ok = (self.stack.currentWidget() is self.result_page and self.result is not None
+                  and self.result.state == FLAGGED)
+            if not config.REWRITE_ENABLED:
+                self.note.setText("Pack the fix is switched off (config.REWRITE_ENABLED).")
+                self.note.show()
+                return None
+            if not ok:
+                self.note.setText("P packs the fix for flagged wording: scan a pack with flags first.")
+                self.note.show()
+                return None
+            path = make_fixpack(self.result)
+            self.last_fixpack = path
+            print(f"Fix pack saved: {path}", flush=True)
+            self.note.setText(f"Fix pack saved: reports/{path.name}/ (preview PNG and PDF, supplier "
+                              "request, cards, SHA256SUMS). Opened as a local folder; nothing was sent.")
+            self.note.show()
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).resolve())))
+            return path
+
+        # -------------------------------------------------------------- rewrite (R)
+        def toggle_rewrite(self):
+            """R: strike the flagged wording and show what to print instead, with the proof."""
+            ok = (self.stack.currentWidget() is self.result_page and self.result is not None
+                  and self.result.state == FLAGGED)
+            if not config.REWRITE_ENABLED:
+                self.note.setText("Rewrites are switched off (config.REWRITE_ENABLED).")
+                self.note.show()
+                return False
+            if not ok:
+                self.note.setText("R shows what to print instead of flagged wording: "
+                                  "scan a pack with flags first.")
+                self.note.show()
+                return False
+            self.set_rewrite_mode(not self.rewrite_mode)
+            return True
+
+        def set_rewrite_mode(self, on: bool):
+            self.rewrite_mode = bool(on)
+            self.overlay.boxes_visible = not self.rewrite_mode
+            if self.result is None or self.result.state != FLAGGED:
+                self.panel.set_mode(False)
+                return
+            index = max(self.overlay.selected, 0)
+            if not self.rewrite_mode:
+                self.overlay.set_image(self.result.image)
+                self.panel.set_mode(False)
+            self.select_flag(index)
+
+        def _draw_preview(self, index: int):
+            rw = for_flag(self.result.rewrites, index)
+            self.last_preview = preview(self.result.image, self.result.flags, self.result.rewrites,
+                                        selected=rw.number if rw else None,
+                                        footer=not_checked_line(self.result))
+            self.overlay.set_image(self.last_preview)
 
         def load_photo_dialog(self):
             path, _ = QFileDialog.getOpenFileName(self, "Load a pack photo", str(config.MOCKS_DIR),
@@ -366,8 +484,12 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
         def keyPressEvent(self, ev):
             key, page = ev.key(), self.stack.currentWidget()
             if key == Qt.Key_Escape:
-                if self.half_mode is not None:
+                if self.type_bar.isVisible():
+                    self.close_type_bar()
+                elif self.half_mode is not None:
                     self.cancel_two_half()
+                elif self.rewrite_mode and page is self.result_page:
+                    self.set_rewrite_mode(False)
                 elif self.compare_mode or page is self.compare_view:
                     self.exit_compare()
                 else:
@@ -394,6 +516,12 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
                 self.start_compare()
             elif key == Qt.Key_S:
                 self.save_report()
+            elif key == Qt.Key_R:
+                self.toggle_rewrite()
+            elif key == Qt.Key_T:
+                self.open_type_bar()
+            elif key == Qt.Key_P:
+                self.pack_fix()
             elif Qt.Key_1 <= key <= Qt.Key_9 and page is self.result_page:
                 self.select_flag(key - Qt.Key_1)
             else:
@@ -406,6 +534,19 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
             super().closeEvent(ev)
 
     return MainWindow()
+
+
+def _headless_outputs(args, result) -> None:
+    """--report and --fixpack for a headless scan or typed check."""
+    if args.report:
+        from .report import save_report
+        print(f"Report saved: {save_report(result)}")
+    if args.fixpack:
+        if result.state != "FLAGGED":
+            print("Fix pack not saved: nothing flagged.")
+        else:
+            from .fixpack import make_fixpack
+            print(f"Fix pack saved: {make_fixpack(result)}")
 
 
 # ---------------------------------------------------------------------------
@@ -421,6 +562,9 @@ def parse_args(argv=None):
                     help="compare the flagged wording on two photos")
     ap.add_argument("--report", action="store_true",
                     help="with --headless: save an offline HTML report to reports/")
+    ap.add_argument("--fixpack", action="store_true",
+                    help="with --headless: save the fix folder (P key) to reports/fix_<time>/")
+    ap.add_argument("--text", help="type to check: this wording instead of a photo (T key)")
     return ap.parse_args(argv)
 
 
@@ -429,6 +573,15 @@ def main(argv=None) -> int:
     setup_logging()
     from . import network_guard
     network_guard.install()      # before any model or Qt code runs
+    if args.text is not None and args.headless:
+        from .pipeline import format_console
+        pipeline = build_pipeline()
+        result = pipeline.check_text(args.text.replace("\\n", "\n"))
+        print("Typed text, not a pack photo.")
+        print(format_console(result))
+        _headless_outputs(args, result)
+        print(network_guard.summary_line())
+        return 0
     for p in [args.image, args.camera_file, *(args.compare or [])]:
         if p:
             try:
@@ -452,9 +605,7 @@ def main(argv=None) -> int:
             print("--headless needs --image PATH or --compare A B")
             return 2
         result = run_pipeline([load_image(args.image)])
-        if args.report:
-            from .report import save_report
-            print(f"Report saved: {save_report(result)}")
+        _headless_outputs(args, result)
         print(network_guard.summary_line())
         return 0
 
@@ -477,7 +628,11 @@ def main(argv=None) -> int:
             print(f"WARNING: webcam ignored some manual locks: {camera.lock_report}")
     window = make_main_window(pipeline, camera, args.camera)
     window.showFullScreen() if args.fullscreen else window.show()
-    if args.image:
+    if args.text is not None:
+        window.open_type_bar()
+        window.type_bar.edit.setText(args.text)
+        window.check_typed()
+    elif args.image:
         window.scan_image(load_image(args.image))
     elif args.compare:
         window.start_compare()

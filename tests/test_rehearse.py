@@ -46,7 +46,8 @@ def test_rehearsal_runs_fast(qtbot, pipeline, capsys):
     out = capsys.readouterr().out
     assert code == 0, out
     assert "Rehearsal PASS" in out
-    for expected in ("FLAGGED", "NOTHING_FLAGGED", "UNREADABLE", "report "):
+    for expected in ("FLAGGED", "REWRITE", "FIXPACK fix_", "card(s)", "TYPED FLAGGED", "UNREADABLE",
+                     "report "):
         assert expected in out
     assert "Network guard: 0 calls attempted." in out
 

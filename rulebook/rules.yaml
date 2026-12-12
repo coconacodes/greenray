@@ -8,6 +8,10 @@
 #   pattern_type               exact (space-insensitive, word-bounded, fuzzy fallback) | regex
 #   pattern                    list of lowercase, normalised phrases (exact) or regexes (regex)
 #   fuzzy                      optional, default true for exact rules (patterns >= 6 letters)
+#   also_regex                 optional regexes matched as well as the exact patterns, for
+#                              word families ("kind to the planet", "good for our earth");
+#                              never fuzzy, so "plant safe" is not "planet safe". Built from
+#                              the dev list in tests/data/paraphrases.yaml only.
 #   exclude_if_contains        optional: skip a match whose text contains one of these
 #   exclude_if_phrase_has      optional regexes: skip a match whose phrase (OCR line) has one
 #                              of these anywhere ("Taman Lestari" is an address, not a claim)
@@ -21,6 +25,15 @@
 #   what_would_make_it_lawful  shown as "Fix" in the side panel
 #   source_quote_id            key in quotes.json
 #   verification_status        must be VERIFIED-EXCERPT or the rule does not load
+#   rewrite                    "Print this instead" (R key): a template whose [blanks] the
+#                              trader fills with evidence, or wording that starts "Remove".
+#                              Re-checked against these rules before it is shown
+#                              (greenray/rewrite.py). Never a verdict word: a rewrite with
+#                              "approved", "safe", "compliant" ... is not shown.
+#   rewrite_packaging          optional (4a): used when the line names a pack part
+#                              ("bottle", "pouch"); {noun} is that word
+#   rewrite_note               optional: shown with the rewrite
+#   evidence_needed            optional: per-rule evidence lines that override "blanks"
 #
 # Deliberately NOT rules (see docs/RULES.md): bare "green" and bare "hijau" (colours
 # and flavours: green tea, teh hijau, hijau pandan), "non-toxic" (not point 10a),
@@ -28,9 +41,20 @@
 # r4c_005 skips "net zero" followed by by/in/target/a year).
 # Real certification bodies are never listed as RED.
 
-rulebook_version: "1.0"
+rulebook_version: "1.1"
 instrument: "Directive (EU) 2024/825, Annex I points 2a, 4a, 4b, 4c, 10a"
 applies_from: "2026-09-27"
+
+# What evidence fills each blank of a rewrite. GreenRay cannot see this evidence:
+# the trader keeps it on file, and whether it is enough is for their lawyer.
+blanks:
+  "[What is better]": "The one environmental property you measured, for example 'plastic in the bottle' or 'water used per kg'."
+  "[__]": "The measured number, from a test report or supplier document you keep on file."
+  "[evidence]": "Who measured it, and the name and date of the document (or the scheme's licence code)."
+  "[material]": "The supplier's declaration naming the recycled material and its share."
+  "[Part]": "Which part of the product the number covers (bottle, cap, label, fabric ...)."
+  "[test standard]": "The test report naming the standard, the lab and the test conditions."
+  "[comparison product]": "The product you compare against, and proof both were measured the same way."
 
 rules:
   # ---------------------------------------------------------------- 4a generic (16)
@@ -40,12 +64,16 @@ rules:
     pattern_type: exact
     pattern: ["eco friendly", "eco friendly product", "eco conscious", "eco safe",
               "ecologically friendly", "ecologically sound"]
+    also_regex:
+      - '\b(?:planet|earth|nature|environment) ?conscious\b'         # earth-conscious
     severity: RED
     context: [ecolabel_downgrade, quantifier_downgrade]
     plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
     what_would_make_it_lawful: "Name the specific environmental benefit (for example '80% recycled PET bottle') or show the EU Ecolabel and its licence code if the product holds one."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_002
     annex_point: "4a"
@@ -58,6 +86,8 @@ rules:
     what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_003
     annex_point: "4a"
@@ -70,6 +100,8 @@ rules:
     what_would_make_it_lawful: "Say what exactly is better and by how much (for example 'cotton grown with 40% less water, verified by ...'), or show the EU Ecolabel and its licence code."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_004
     annex_point: "4a"
@@ -82,6 +114,8 @@ rules:
     what_would_make_it_lawful: "Replace the slogan with the specific, substantiated environmental benefit."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_005
     annex_point: "4a"
@@ -94,18 +128,27 @@ rules:
     what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_006
     annex_point: "4a"
     group: 4a_generic
     pattern_type: exact
     pattern: ["planet friendly", "nature friendly", "ocean friendly", "ozone friendly"]
+    also_regex:
+      # kind to nature, good for the planet, gentle on the earth, caring for our planet
+      - '\b(?:kind|good|better|gentle|caring) ?(?:to|for|on) ?(?:(?:the|our) ?)?(?:planet|earth|nature|environment)\b'
+      - '\b(?:planet|earth|nature) ?positive\b'                       # planet positive
+      - '\bmindful ?of ?(?:(?:the|our) ?)?(?:planet|earth|nature|environment)\b'
     severity: RED
     context: [ecolabel_downgrade, quantifier_downgrade]
     plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
     what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_007
     annex_point: "4a"
@@ -118,18 +161,25 @@ rules:
     what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_008
     annex_point: "4a"
     group: 4a_generic
     pattern_type: exact
     pattern: ["environmentally safe", "safe for the environment"]
+    also_regex:
+      - '\b(?:planet|earth|nature) ?safe\b'                           # planet safe
+      - '\bsafe ?for ?(?:(?:the|our) ?)?(?:planet|earth|nature)\b'
     severity: RED
     context: [ecolabel_downgrade, quantifier_downgrade]
     plain_reason: "Generic environmental claim with no demonstration of recognised excellent environmental performance."
     what_would_make_it_lawful: "State the specific, verifiable property (for example the test standard met) instead of a general safety claim."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_009
     annex_point: "4a"
@@ -142,6 +192,8 @@ rules:
     what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code if the product holds one."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_010
     annex_point: "4a"
@@ -154,6 +206,8 @@ rules:
     what_would_make_it_lawful: "Say what exactly is better and by how much, or show the EU Ecolabel and its licence code."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_011
     annex_point: "4a"
@@ -166,6 +220,8 @@ rules:
     what_would_make_it_lawful: "Replace with the specific, measured climate benefit and its basis."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_012
     annex_point: "4a"
@@ -179,6 +235,9 @@ rules:
     what_would_make_it_lawful: "If it is used as a claim, name the specific benefit or show recognised excellent environmental performance (for example the EU Ecolabel)."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
+    rewrite_note: "Only if 'eco' is used as a claim. A brand or product name stays as it is."
 
   - id: r4a_013
     annex_point: "4a"
@@ -191,6 +250,8 @@ rules:
     what_would_make_it_lawful: "Name the specific environmental benefit (for example '80% plastik kitar semula') or show the EU Ecolabel and its licence code."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_014
     annex_point: "4a"
@@ -214,6 +275,8 @@ rules:
     what_would_make_it_lawful: "Say what exactly is better and by how much, or show the EU Ecolabel and its licence code."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_015
     annex_point: "4a"
@@ -226,6 +289,8 @@ rules:
     what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   - id: r4a_016
     annex_point: "4a"
@@ -238,6 +303,8 @@ rules:
     what_would_make_it_lawful: "Name the specific environmental benefit or show the EU Ecolabel and its licence code."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[What is better] by [__]% ([evidence])"
+    rewrite_packaging: "{noun} made with [__]% recycled [material]"
 
   # ---------------------------------------------------------------- 4a needs specification (3)
   - id: r4a_017
@@ -250,6 +317,7 @@ rules:
     what_would_make_it_lawful: "State the standard and conditions (for example 'industrially compostable to EN 13432') and keep the evidence on file."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Biodegradable in [__] days under [test standard]"
 
   - id: r4a_018
     annex_point: "4a"
@@ -261,6 +329,7 @@ rules:
     what_would_make_it_lawful: "Show the official energy label class or the measured consumption value."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Uses [__]% less energy than [comparison product] ([test standard])"
 
   - id: r4a_019
     annex_point: "4a"
@@ -272,6 +341,7 @@ rules:
     what_would_make_it_lawful: "State the bio-based content as a percentage and the standard used to measure it."
     source_quote_id: "4a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[__]% bio-based content ([test standard])"
 
   # ---------------------------------------------------------------- 4c offset-based neutral claims (7)
   - id: r4c_001
@@ -285,6 +355,7 @@ rules:
     what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own life-cycle reductions needs verifiable evidence."
     source_quote_id: "4c"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   - id: r4c_002
     annex_point: "4c"
@@ -297,6 +368,7 @@ rules:
     what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own life-cycle reductions needs verifiable evidence."
     source_quote_id: "4c"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   - id: r4c_003
     annex_point: "4c"
@@ -309,6 +381,7 @@ rules:
     what_would_make_it_lawful: "Remove it if it relies on offsets. Describe the measured reduction and its evidence instead."
     source_quote_id: "4c"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   - id: r4c_004
     annex_point: "4c"
@@ -321,6 +394,7 @@ rules:
     what_would_make_it_lawful: "Remove it if it relies on offsets. Describe the measured removal and its evidence instead."
     source_quote_id: "4c"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   - id: r4c_005
     annex_point: "4c"
@@ -337,6 +411,7 @@ rules:
     what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own reductions needs verifiable evidence."
     source_quote_id: "4c"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   - id: r4c_006
     annex_point: "4c"
@@ -349,6 +424,7 @@ rules:
     what_would_make_it_lawful: "Remove it if it relies on offsets. A claim based on the product's own life-cycle reductions needs verifiable evidence."
     source_quote_id: "4c"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   - id: r4c_007
     annex_point: "4c"
@@ -360,6 +436,7 @@ rules:
     what_would_make_it_lawful: "Remove the product-impact claim. Describing offset contributions without claiming a product impact may be possible; get legal review."
     source_quote_id: "4c"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   # ---------------------------------------------------------------- 2a labels (2)
   - id: r2a_001
@@ -372,6 +449,7 @@ rules:
     what_would_make_it_lawful: "Remove the label, or use one based on a certification scheme or established by public authorities."
     source_quote_id: "2a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this label"
 
   - id: r2a_002
     annex_point: "2a"
@@ -386,6 +464,7 @@ rules:
     what_would_make_it_lawful: "Keep it only if the label is a certification scheme (third-party checked) or established by public authorities; otherwise remove it."
     source_quote_id: "2a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this label"
 
   # ---------------------------------------------------------------- 4b whole product (1)
   - id: r4b_001
@@ -398,6 +477,7 @@ rules:
     what_would_make_it_lawful: "Say which part it covers (for example 'bottle made from 100% recycled PET, cap excluded')."
     source_quote_id: "4b"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "[Part] made from [__]% recycled [material]"
 
   # ---------------------------------------------------------------- 10a legal requirement as a feature (2)
   - id: r10a_001
@@ -410,6 +490,7 @@ rules:
     what_would_make_it_lawful: "If every product in this category must already be CFC-free by law, remove it as a selling point."
     source_quote_id: "10a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"
 
   - id: r10a_002
     annex_point: "10a"
@@ -421,3 +502,4 @@ rules:
     what_would_make_it_lawful: "If every product in this category must already be lead-free by law, remove it as a selling point."
     source_quote_id: "10a"
     verification_status: VERIFIED-EXCERPT
+    rewrite: "Remove this wording"

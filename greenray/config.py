@@ -82,6 +82,8 @@ JOIN_MIN_RUN = 12         # ... and the glued run is this long ("evergreen" is n
 CONTEXT_WINDOW_CHARS = 20 # "specific quantifier nearby" window
 
 EXPECTED_RULE_COUNT = 31
+REWRITE_ENABLED = True    # R key, report cards, P key (greenray/rewrite.py, greenray/fixpack.py)
+TYPE_DEBOUNCE_MS = 50     # T key: check the typed text this long after the last keystroke
 LOADABLE_STATUS = "VERIFIED-EXCERPT"
 
 # --------------------------------------------------------------------------

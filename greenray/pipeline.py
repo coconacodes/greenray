@@ -18,6 +18,10 @@ Mirrored camera: when the reading looks weak (merged confidence below 0.90),
 the mirrored image is read too, and kept, un-mirrored, only if it reads clearly
 better (some webcams mirror their image; mirrored text reads as confident nonsense).
 
+Typed text (T key): check_text() draws the typed lines on a white image and sends
+them through the same path as OCR output (phrases -> rules -> context -> verdict),
+with confidence 1.0, so typed wording and a photographed pack get the same flags.
+
 Turned page: when the OCR's direction classifier shows the pack was held upside
 down or sideways, the image is turned upright and read again, so lines keep
 their reading order ("Carbon" before "neutral") and words the classifier
@@ -55,6 +59,8 @@ class ScanResult:
     rule_count: int = 0
     frames_used: int = 1
     ocr_retry: list = field(default_factory=list)
+    source: str = "image"            # image | typed
+    rewrites: list = field(default_factory=list)   # greenray.rewrite.LineRewrite, one per flagged line
 
     @property
     def show_tilt_hint(self) -> bool:
@@ -147,6 +153,19 @@ class Pipeline:
         if hasattr(self.ocr, "retry_used"):
             self.ocr.retry_used = retry
         t1 = time.perf_counter()
+        return self._verdict(items, raw, frames, retry, t0, t1)
+
+    def check_text(self, text: str) -> ScanResult:
+        """Type to Check: the typed lines, drawn on a white image, through the same
+        phrases -> rules -> context -> verdict path as a scanned pack."""
+        t0 = time.perf_counter()
+        image, items = render_text(text)
+        result = self._verdict(items, [dict(i) for i in items], [image], [], t0, time.perf_counter())
+        result.source = "typed"
+        result.image_sha256 = ""     # no photo: nothing to fingerprint
+        return result
+
+    def _verdict(self, items, raw, frames, retry, t0, t1) -> ScanResult:
         phrases = self.builder.merge(items)
         for p in phrases:
             p["conf_class"] = classify_confidence(p)
@@ -182,19 +201,55 @@ class Pipeline:
             state = NOTHING_FLAGGED
         if state == STATE_UNREADABLE:
             flags = []  # no verdict on a pack we could not read
+        rewrites = []
+        if flags and config.REWRITE_ENABLED:
+            from .rewrite import plan
+            rewrites = plan(flags, self.engine)
+        t3 = time.perf_counter()
 
         return ScanResult(
             state=state, flags=flags, phrases=phrases, raw=raw, image=frames[0],
-            seconds={"ocr": t1 - t0, "rules": t2 - t1, "total": t2 - t0},
+            seconds={"ocr": t1 - t0, "rules": t2 - t1, "rewrite": t3 - t2, "total": t3 - t0},
             unreadable_reason=reason, image_sha256=image_sha256(frames[0]),
             rulebook_version=getattr(self.engine, "version", ""),
             rule_count=len(getattr(self.engine, "rules", [])), frames_used=len(frames),
-            ocr_retry=retry)
+            ocr_retry=retry, rewrites=rewrites)
 
     def _read(self, frames):
         if hasattr(self.ocr, "read_with_glare_retry"):
             return self.ocr.read_with_glare_retry(frames)
         return self.ocr.read(frames[0]) if len(frames) == 1 else self.ocr.read_three(frames)
+
+
+TYPED_PX = 44           # font size of typed text drawn for Type to Check
+TYPED_MARGIN = 40
+
+
+def render_text(text: str) -> tuple[np.ndarray, list[dict]]:
+    """Typed text as a white BGR image plus one OCR-style item per line (confidence 1.0).
+    Box widths come from the font, so flag boxes land on the drawn words."""
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        font = ImageFont.truetype(str(config.FONTS_DIR / "DejaVuSans.ttf"), TYPED_PX)
+    except OSError:
+        font = ImageFont.load_default()
+    lines = [ln.strip() for ln in (text or "").replace("\r", "").split("\n")]
+    line_h = round(TYPED_PX * 1.25)
+    widths = [font.getlength(ln) for ln in lines]
+    w = int(max([1280.0] + [x + 2 * TYPED_MARGIN for x in widths]))
+    h = max(2 * TYPED_MARGIN + line_h * len(lines), 240)
+    img = Image.new("RGB", (w, h), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    items = []
+    for k, (ln, lw) in enumerate(zip(lines, widths)):
+        y = TYPED_MARGIN + k * line_h
+        if not ln:
+            continue
+        d.text((TYPED_MARGIN, y), ln, font=font, fill=(17, 17, 17))
+        x1, y1, x2, y2 = TYPED_MARGIN, y, TYPED_MARGIN + lw, y + TYPED_PX * 1.1
+        items.append({"text": ln, "confidence": 1.0, "voted": True,
+                      "box": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]})
+    return np.ascontiguousarray(np.asarray(img)[:, :, ::-1]), items
 
 
 def _chars(text: str) -> int:

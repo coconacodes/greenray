@@ -7,12 +7,13 @@ as well as its colour; RED boxes are solid, unreadable boxes dashed.
 """
 from __future__ import annotations
 
+import html
 import re
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap)
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from . import config
@@ -55,6 +56,22 @@ def button(text: str) -> QPushButton:
     b.setFocusPolicy(Qt.NoFocus)  # keys stay with the main window
     b.setStyleSheet("QPushButton { padding: 10px 22px; }")
     return b
+
+
+BLANK_COLOR = "#8d5a00"    # amber dark enough to read on the light panel
+
+
+def rich_label(bold: bool = False) -> QLabel:
+    lab = label(bold=bold)
+    lab.setTextFormat(Qt.RichText)
+    return lab
+
+
+def blanks_html(text: str) -> str:
+    """A rewrite as rich text: [blanks] in bold amber, the rest escaped."""
+    return "".join(f'<span style="color:{BLANK_COLOR}"><b>{html.escape(part)}</b></span>'
+                   if part.startswith("[") else html.escape(part)
+                   for part in re.split(r"(\[[^\]]*\])", text) if part)
 
 
 def hint_bar(text: str) -> QLabel:
@@ -152,6 +169,7 @@ class FlagOverlay(ImageView):
         self.flags: list[dict] = []
         self.unreadable: list[dict] = []
         self.selected = -1
+        self.boxes_visible = True     # False in rewrite mode: the strikes replace the boxes
 
     def set_content(self, image, flags, unreadable_phrases) -> None:
         self.flags = list(flags)
@@ -200,6 +218,12 @@ class FlagOverlay(ImageView):
         self.paint_image(p)
         p.setFont(make_font(config.LETTER_PT, bold=True))
         for it in self.box_items():
+            if not self.boxes_visible:
+                if it["index"] == self.selected and it["index"] >= 0:
+                    p.setPen(QPen(QColor("#ffffff"), config.BOX_PX + 2, Qt.DashLine))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRect(it["rect"].adjusted(-6, -6, 6, 6))
+                continue
             sev = it["severity"]
             if sev == "UNREADABLE":
                 pen = QPen(QColor(config.COLOR_GREY), config.BOX_PX, Qt.DashLine)
@@ -272,15 +296,65 @@ class SidePanel(QScrollArea):
         self.copied = label(italic=True)
         self.keys = label()
         self.source_btn.clicked.connect(self.copy_source)
-        for w in (self.position, self.badge, self.matched, self.point,
-                  label("Why", bold=True), self.reason, self.context_note, self.conf_note,
-                  label("Fix", bold=True), self.fix,
-                  label("The rule (verified excerpt)", bold=True), self.quote, self.source,
-                  self.source_btn, self.copied, self.keys):
+        self.flag_widgets = [self.matched, self.point, label("Why", bold=True), self.reason,
+                             self.context_note, self.conf_note, label("Fix", bold=True), self.fix,
+                             label("The rule (verified excerpt)", bold=True), self.quote, self.source,
+                             self.source_btn, self.copied]
+        # Rewrite mode (R key): print this instead, the evidence the blanks need, the proof
+        self.rw_title = label("PRINT THIS INSTEAD", bold=True)
+        self.rw_title.setStyleSheet("background: #1b5e20; color: #ffffff; padding: 6px;")
+        self.rw_struck = rich_label()
+        self.rw_text = rich_label(bold=True)
+        self.rw_status = label(italic=True)
+        self.rw_ev_title = label("Evidence the blanks need (GreenRay cannot see it)", bold=True)
+        self.rw_evidence = rich_label()
+        self.chain_title = label("Where this flag comes from", bold=True)
+        self.chain = rich_label()
+        self.not_checked = label(italic=True)
+        self.rewrite_widgets = [self.rw_title, self.rw_struck, self.rw_text, self.rw_status,
+                                self.rw_ev_title, self.rw_evidence, self.chain_title, self.chain,
+                                self.not_checked]
+        for w in [self.position, self.badge, *self.flag_widgets, *self.rewrite_widgets, self.keys]:
             lay.addWidget(w)
         lay.addStretch(1)
         self.setWidget(inner)
         self.current: dict | None = None
+        self.rewrite_mode = False
+        self.set_mode(False)
+
+    def set_mode(self, rewrite: bool) -> None:
+        """Flag details (normal) or Print this instead + evidence chain (R key)."""
+        self.rewrite_mode = rewrite
+        for w in self.flag_widgets:
+            w.setVisible(not rewrite)
+        for w in self.rewrite_widgets:
+            w.setVisible(rewrite)
+        if not rewrite:
+            self.context_note.setVisible(bool(self.current and self.current.get("context_note")))
+            self.conf_note.setVisible(bool(self.current and self.current.get("conf_class") == "LOW_CONFIDENCE"))
+
+    def set_rewrite(self, flag: dict, index: int, total: int, rw, chain: list, not_checked: str) -> None:
+        """Rewrite mode for one flag: its line's rewrite (rw: rewrite.LineRewrite or None)."""
+        self.set_flag(flag, index, total)
+        self.set_mode(True)
+        struck = " / ".join(rw.struck) if rw else flag["matched"]
+        self.rw_struck.setText(f'<s style="color:{config.COLOR_RED}">{html.escape(struck)}</s>'
+                               + (f"  <span>(line {rw.number})</span>" if rw else ""))
+        if rw and rw.text:
+            self.rw_text.setText(blanks_html(rw.text))
+        else:
+            self.rw_text.setText('<span style="color:#555555">(no rewrite shown)</span>')
+        self.rw_status.setText(rw.status_line if rw else "")
+        ev = rw.evidence if rw else []
+        self.rw_ev_title.setVisible(bool(ev))
+        self.rw_evidence.setVisible(bool(ev))
+        self.rw_evidence.setText("<br>".join(
+            f'<span style="color:{BLANK_COLOR}"><b>{html.escape(b)}</b></span> {html.escape(t)}'
+            for b, t in ev))
+        self.chain.setText("<br>".join(f"<b>{html.escape(k)}:</b> {html.escape(v)}" for k, v in chain))
+        self.not_checked.setText(not_checked)
+        self.keys.setText(f"Keys: R back to flags  ·  P pack the fix  ·  T type to check  ·  "
+                          f"1–{min(total, 9)} switch flag  ·  S save report")
 
     def set_counts(self, red: int, amber: int) -> None:
         self.red_num.setText(str(red))
@@ -306,8 +380,8 @@ class SidePanel(QScrollArea):
         self.quote.setText(f"“{flag['quote']}”")
         self.source.setText(f"Source: {flag['quote_url']}")
         self.copied.setText("")
-        self.keys.setText(f"Keys: 1–{min(total, 9)} switch flag  ·  S save report  ·  "
-                          "C compare  ·  SPACE new scan")
+        self.keys.setText(f"Keys: 1–{min(total, 9)} switch flag  ·  R print this instead  ·  "
+                          "S save report  ·  C compare  ·  T type to check  ·  SPACE new scan")
 
     def copy_source(self) -> None:
         """Copies the EUR-Lex link; never opens a browser (GreenRay stays offline)."""
@@ -382,7 +456,20 @@ class UnreadableView(MessageView):
         self.add_button("Load photo (L)").clicked.connect(self.loadPhoto)
         self.buttons.addStretch(1)
 
+    TYPED_REASONS = {
+        "no_text": "Nothing to check: type a claim.",
+        "no_words": ("The typed text holds no known English or Malay word, so GreenRay will not "
+                     "say 'nothing flagged'."),
+    }
+
     def set_result(self, result) -> None:
+        if getattr(result, "source", "image") == "typed":
+            self.message.setText("Typed text, not a pack photo.")
+            self.sub.setText(self.TYPED_REASONS.get(result.unreadable_reason,
+                                                    self.REASONS.get(result.unreadable_reason, "")))
+            self.items.setText("\n".join(p["text"] for p in result.phrases) or "(nothing typed)")
+            return
+        self.message.setText(self.MESSAGE)
         self.sub.setText(self.REASONS.get(result.unreadable_reason, ""))
         raw = result.raw or [{"text": p["text"], "confidence": p["confidence"]} for p in result.phrases]
         lines = [f"{r['confidence']:.2f}   {r['text']}" for r in raw]
@@ -401,6 +488,13 @@ class NothingFlaggedView(MessageView):
         self.buttons.addStretch(1)
 
     def set_result(self, result) -> None:
+        if getattr(result, "source", "image") == "typed":
+            self.message.setText(
+                f"Nothing flagged by our {result.rule_count} rules in the typed text. This is not a "
+                "compliance certificate. The wording may carry claims our rules do not yet cover.")
+            self.sub.setText("Typed text, not a pack photo.")
+            self.items.setText("\n".join(p["text"] for p in result.phrases))
+            return
         self.message.setText(
             f"Nothing flagged by our {result.rule_count} rules. This is not a compliance "
             "certificate. The pack may carry claims our rules do not yet cover. Only the lines "
@@ -525,6 +619,44 @@ class CompareView(QWidget):
         self.pack_a.set_pack(comparison.a)
         self.pack_b.set_pack(comparison.b)
         self.summary.setText(comparison.summary)
+
+
+# ---------------------------------------------------------------------------
+class TypeBar(QFrame):
+    """Type to Check (T key): typed wording, checked by the same rules as a scanned pack."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("typebar")
+        self.setStyleSheet("QFrame#typebar { background: #e3f2fd; border-top: 3px solid #1565c0; }")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 8, 16, 8)
+        lay.setSpacing(4)
+        row = QHBoxLayout()
+        row.addWidget(label("Type to check:", bold=True, wrap=False))
+        self.edit = QLineEdit()
+        self.edit.setFont(make_font(config.BODY_PT))
+        self.edit.setPlaceholderText("type or paste the wording on the pack")
+        self.edit.setClearButtonEnabled(True)
+        row.addWidget(self.edit, 1)
+        lay.addLayout(row)
+        self.status = label(italic=True)
+        lay.addWidget(self.status)
+        self.set_idle()
+
+    def set_idle(self) -> None:
+        self.status.setText("Typed text, not a pack photo: checked by the same rules. ESC closes.")
+
+    def set_result(self, result) -> None:
+        if result.state == "FLAGGED":
+            text = (f"{result.count('RED')} RED · {result.count('AMBER')} AMBER in the typed text "
+                    "(not a pack photo). R print this instead · ESC closes.")
+        elif result.state == "NOTHING_FLAGGED":
+            text = (f"Nothing flagged by our {result.rule_count} rules in the typed text. "
+                    "Not a compliance certificate. ESC closes.")
+        else:
+            text = "No known English or Malay words typed yet. ESC closes."
+        self.status.setText(text)
 
 
 # ---------------------------------------------------------------------------

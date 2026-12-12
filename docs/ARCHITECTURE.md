@@ -9,6 +9,8 @@ network service, a cloud API or a language model.
         |            or --image PATH / L key (photo fallback; PNG, JPG, BMP, WEBP, TIFF)
         |            or H: top half + bottom half stacked to 1280x1440
         |            image under 32 px a side -> UNREADABLE at once (no OCR)
+        |            or T / --text: typed wording drawn as a clean white image,
+        |            one line per typed line (pipeline.check_text, render_text)
         v
 RapidOCR (PP-OCRv4 det + cls + rec, ONNX Runtime, CPU)         (ocr.py)
   -> text boxes + confidence; 3-frame vote (2 of 3 above 0.70)
@@ -28,7 +30,9 @@ Phrase builder: merge boxes on one line, normalise              (ocr.py)
 Rule engine: exact / joined -> fuzzy -> regex                    (rule_engine.py)
   exact ignores spaces inside a pattern; joined accepts a claim glued to a
   neighbour word; fuzzy is partial_ratio >= 90 with at most 1 changed letter
-  (2 from 16 letters); claims split over two stacked lines are joined;
+  (2 from 16 letters); also_regex word families on some 4a rules ("kind to
+  the planet", "planet-safe") are regex only, never fuzzy; claims split over
+  two stacked lines are joined;
   per-rule exclusions (company names, addresses, "net zero by 2040")
   rules.yaml + quotes.json; rules without a VERIFIED-EXCERPT quote do not load
   -> RED / AMBER flags, each with Annex I point, reason, fix, quote
@@ -41,6 +45,13 @@ Context rules                                                    (context.py)
         v
 Verdict merger                                                   (pipeline.py)
   FLAGGED / UNREADABLE / NOTHING FLAGGED  (never a compliance verdict)
+  photos and typed text share this step (_verdict)
+        v
+Rewrite plan, FLAGGED only                                       (rewrite.py)
+  one rewrite per flagged line from the rule's template; blanks filled with
+  sample values and the text run through the same rules again:
+  RECHECKED (no rule fires) / NEEDS_PROOF (same rule, AMBER) / REMOVE /
+  WITHHELD (another rule fires: no rewrite shown)
         v
 Overlay + side panel (PySide6)                                   (overlay.py)
   boxes 4 px, letters R / A / ? on every box (colour-blind safe),
@@ -48,11 +59,18 @@ Overlay + side panel (PySide6)                                   (overlay.py)
         v
 Tilt hint bar when any phrase < 0.60                            (app.py)
         v
+Rewrite mode (R): struck lines, rewrite, evidence per blank, and the
+  six-field chain (pixels, rule, quote, source, checked, rulebook)  (app.py, overlay.py)
+        v
 Comparison (C): two ScanResults -> counts per pack, never a rank (compare.py)
         v
 HTML report on Save (S): one self-contained file, image as base64 (report.py)
   image SHA-256, rules.yaml / quotes.json SHA-256, rulebook version, time;
   no scripts, fonts or links; opened as a local file
+        v
+Fix pack (P): reports/fix_<time>/ with rewrite_preview.png and .pdf,
+  cards.html (one card per flag, crop SHA-256), supplier_request.txt
+  (template letter; nothing is sent) and SHA256SUMS.txt     (fixpack.py)
 
 Network guard (network_guard.py), installed before anything else:
 every non-loopback socket connect / sendto / sendmsg / DNS lookup raises and
@@ -89,16 +107,19 @@ as confident nonsense ("AOUAPURA") from being called "nothing flagged".
 | `greenray/ocr.py` | RapidOCR wrapper, 3-frame vote, phrase builder, confidence classes |
 | `greenray/rule_engine.py` | loads and validates the rulebook, matches phrases |
 | `greenray/context.py` | context rules that adjust severity |
-| `greenray/pipeline.py` | image -> ScanResult (state, flags, phrases, timings), mirror check, page turn |
+| `greenray/pipeline.py` | image or typed text -> ScanResult (state, flags, phrases, timings, rewrites), mirror check, page turn |
+| `greenray/rewrite.py` | rewrite plan and re-check, evidence chain, "not checked" line, rewrite preview image |
+| `greenray/fixpack.py` | fix pack folder: preview PNG/PDF, cards, supplier letter, SHA-256 sums |
 | `greenray/words.py` | known-word check for NOTHING FLAGGED (rulebook/words.txt, wordfreq, CC BY-SA 4.0) |
 | `greenray/overlay.py` | PySide6 result views |
-| `greenray/app.py` | entry point, keyboard (SPACE, 1-9, S, C, H, L, F11, ESC), camera loop |
+| `greenray/app.py` | entry point, keyboard (SPACE, 1-9, R, T, P, S, C, H, L, F11, ESC), camera loop |
 | `greenray/compare.py` | two-pack wording comparison and its wording check |
-| `greenray/report.py` | offline HTML report (Jinja2, autoescaped) |
+| `greenray/report.py` | offline HTML report and evidence cards (Jinja2, autoescaped) |
 | `greenray/network_guard.py` | blocks and logs non-loopback network use |
 | `greenray/setup_models.py` | one-time setup and checks (called by setup.ps1) |
 | `greenray/verify_quotes.py` | checks quotes.json against the EUR-Lex HTML |
-| `rulebook/rules.yaml` | 31 rules, versioned data |
+| `rulebook/rules.yaml` | 31 rules with their rewrite templates and the evidence each blank needs, versioned data |
 | `rulebook/quotes.json` | the five Annex I excerpts and their sources |
 | `scripts/package.py` | PyInstaller 6.6.0 one-folder build + smoke test |
-| `tools/` | mock packs, evaluation, benchmark, tests runner, rehearsal, submission, final check |
+| `tests/data/` | team-written phrase lists: rule traps and must-flags, point 4a paraphrases (dev, held-out, look-alikes) |
+| `tools/` | mock packs, evaluation, benchmark, tests runner, rehearsal, submission, final check, and the v0.3 checks (paraphrases, rewrites, typed check, fix pack) |

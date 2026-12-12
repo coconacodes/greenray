@@ -24,9 +24,11 @@ def _guard_off():
 def test_demo_flow_headless(tmp_path, qtbot):
     ok, detail = fc.demo_flow(tmp_path)
     assert ok, detail
-    for step in ("mock 01", "flag 1", "S report", "clean pack", "blurred pack"):
+    for step in ("mock 01", "flag 1", "S report", "R rewrite", "P fix pack", "T typed",
+                 "clean pack", "blurred pack"):
         assert f"ok {step}" in detail
     assert len(list(tmp_path.glob("*.html"))) == 1
+    assert len(list(tmp_path.glob("fix_*/SHA256SUMS.txt"))) == 1
 
 
 def test_real_packs_missing_folder_fails(tmp_path, monkeypatch):
