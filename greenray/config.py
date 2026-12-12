@@ -25,6 +25,7 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 RULEBOOK_DIR = PROJECT_ROOT / "rulebook"
 RULES_PATH = RULEBOOK_DIR / "rules.yaml"
 QUOTES_PATH = RULEBOOK_DIR / "quotes.json"
+WORDS_PATH = RULEBOOK_DIR / "words.txt"   # known English/Malay words (greenray/words.py)
 SOURCES_DIR = RULEBOOK_DIR / "sources"
 MOCKS_DIR = PROJECT_ROOT / "mocks"
 DOCS_DIR = PROJECT_ROOT / "docs"
@@ -63,8 +64,21 @@ OCR_RESIZE_WIDTH = 960    # downscale wider images before OCR (speed); 0 = off
 OCR_KEEP_SCORE = 0.0      # keep every recognised string; GreenRay classifies confidence itself
 GLARE_RETRY_BELOW = 0.60  # Module 9: retry with upscale when merged confidence is below this
 
+GLARE_RETRY_MAX_WIDTH = 1920  # the upscale retry never reads wider than this (1.5 x webcam width)
+MIRROR_CHECK_BELOW = 0.90 # also read the mirrored frame when merged confidence is below this
+MIRROR_MIN_GAIN = 0.05    # ... and keep it only if its merged confidence is this much higher
+TURN_MIN_SHARE = 0.60    # turn the page upright when this share of the text (by line length) reads turned
+TILT_MIN_DEG = 3.0       # group lines along the text angle when the page is tilted at least this much
+CLS_FLIP_SCORE = 0.90    # RapidOCR's own threshold for '180' from its direction classifier
+MIN_IMAGE_SIDE = 32       # smaller images cannot hold readable text: UNREADABLE without OCR
+PARTIAL_MIN_CHARS = 3     # an unclear phrase of this many letters/digits blocks "nothing flagged"
+
 FUZZY_CUTOFF = 90         # rapidfuzz partial_ratio needed for a fuzzy rule match
 FUZZY_MIN_PATTERN_LEN = 6 # shorter patterns (e.g. "eco") only match exactly
+FUZZY_TWO_EDITS_FROM = 16 # fuzzy allows 1 changed letter, or 2 for patterns this long
+JOIN_MIN_PATTERN_LEN = 6  # a claim glued to a neighbouring word ("sustainablecotton") ...
+JOIN_MIN_GLUED = 4        # ... counts only if the glued-on part has this many letters
+JOIN_MIN_RUN = 12         # ... and the glued run is this long ("evergreen" is not a glue)
 CONTEXT_WINDOW_CHARS = 20 # "specific quantifier nearby" window
 
 EXPECTED_RULE_COUNT = 31

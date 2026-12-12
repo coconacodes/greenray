@@ -7,12 +7,21 @@ does that, deterministically, from rulebook/rules.yaml.
 Output format of RapidOCRWrapper.read():
     [{"text": str, "box": [[x, y] * 4], "confidence": float}, ...]
 Output format of PhraseBuilder.merge():
-    [{"text": str, "norm": str, "box": [x1, y1, x2, y2], "confidence": float,
-      "min_confidence": float, "voted": bool, "parts": int}, ...]   (reading order)
+    [{"text": str, "norm": str, "box": [x1, y1, x2, y2], "frame_box": [x1, y1, x2, y2],
+      "confidence": float, "min_confidence": float, "voted": bool, "parts": int}, ...]
+    (reading order). "box" is in image pixels (for drawing); "frame_box" is the
+    same phrase measured along the text lines, which differs from "box" only
+    when the page is tilted by TILT_MIN_DEG or more.
+
+Page orientation: RapidOCR's direction classifier turns each line the right way
+up before reading it. RapidOCRWrapper.read() also records how the whole page is
+turned (last_turn: 0, 90, 180 or 270 degrees clockwise to make it upright), so
+the pipeline can read the page again upright, with lines in reading order.
 """
 from __future__ import annotations
 
 import logging
+import math
 import re
 import time
 import unicodedata
@@ -69,6 +78,9 @@ class RapidOCRWrapper:
         self.last_seconds = 0.0
         self.last_raw: list[dict] = []
         self.retry_used: list[str] = []
+        self.last_turn = 0
+        self._det_boxes = None
+        self._cls_res = None
         model_kwargs = _model_kwargs(models_dir)
         self.model_source = "models_cache" if model_kwargs else "rapidocr package"
         try:
@@ -78,9 +90,34 @@ class RapidOCRWrapper:
             self.engine = RapidOCR(text_score=config.OCR_KEEP_SCORE, print_verbose=False,
                                    **model_kwargs)
             self.ready = True
+            self._hook_orientation()
         except Exception as exc:  # pragma: no cover - reported to the user
             self.error = f"{type(exc).__name__}: {exc}"
             log.error("RapidOCR failed to load: %s", self.error)
+
+    def _hook_orientation(self) -> None:
+        """Record the text boxes and the direction classifier's labels of each read.
+
+        RapidOCR uses them internally and returns neither; page_turn() needs both.
+        Without these attributes (another RapidOCR version) last_turn stays 0.
+        """
+        eng = self.engine
+        det, cls = getattr(eng, "auto_text_det", None), getattr(eng, "text_cls", None)
+        if not callable(det) or not callable(cls):
+            return
+
+        def det_hook(img, _det=det):
+            boxes, elapse = _det(img)
+            self._det_boxes = boxes
+            return boxes, elapse
+
+        def cls_hook(imgs, _cls=cls):
+            out = _cls(imgs)
+            self._cls_res = out[1]
+            return out
+
+        eng.auto_text_det = det_hook
+        eng.text_cls = cls_hook
 
     # ------------------------------------------------------------------
     def read(self, image_bgr: np.ndarray | None) -> list[dict]:
@@ -105,7 +142,9 @@ class RapidOCRWrapper:
             scale = self.resize_width / float(w)
             img = cv2.resize(img, (self.resize_width, int(round(h * scale))),
                              interpolation=cv2.INTER_AREA)
+        self._det_boxes = self._cls_res = None
         result, _elapse = self.engine(img)
+        self.last_turn = page_turn(self._det_boxes, self._cls_res)
         items: list[dict] = []
         for box, text, score in result or []:
             text = (text or "").strip()
@@ -135,10 +174,13 @@ class RapidOCRWrapper:
         frames = [f for f in frames if f is not None]
         if not frames:
             return []
-        reads = [self.read(f) for f in frames]
+        reads = [self.read(frames[0])]
+        turn = self.last_turn             # the sharpest frame decides the page turn
+        reads += [self.read(f) for f in frames[1:]]
         width = float(frames[0].shape[1])
         out = vote(reads, width)
         self.last_raw = reads[0]
+        self.last_turn = turn
         return out
 
     def read_with_glare_retry(self, frames: Sequence[np.ndarray]) -> list[dict]:
@@ -173,21 +215,26 @@ def _read_glare_retry(ocr: "RapidOCRWrapper", frames: Sequence[np.ndarray]) -> l
         return []
     items = ocr.read(frames[0]) if len(frames) == 1 else ocr.read_three(frames)
     raw = list(ocr.last_raw)
+    turn = getattr(ocr, "last_turn", 0)   # crops read below must not change the page turn
     ocr.retry_used = []
     if items and merged_confidence(items) < config.GLARE_RETRY_BELOW:
-        # Retry 1: 1.5x upscale of the sharpest frame, with the speed downscale off.
-        up = cv2.resize(frames[0], None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
+        # Retry 1: 1.5x upscale of the sharpest frame, with the speed downscale off,
+        # but never wider than GLARE_RETRY_MAX_WIDTH (a 12 MP photo would take minutes).
+        w0 = frames[0].shape[1]
+        scale = min(1.5, config.GLARE_RETRY_MAX_WIDTH / float(w0))
+        up = cv2.resize(frames[0], None, fx=scale, fy=scale,
+                        interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
         saved, ocr.resize_width = ocr.resize_width, 0
         try:
             retry = ocr.read(up)
         finally:
             ocr.resize_width = saved
         for r in retry:
-            r["box"] = [[x / 1.5, y / 1.5] for x, y in r["box"]]
+            r["box"] = [[x / scale, y / scale] for x, y in r["box"]]
             r["voted"] = len(frames) == 1   # one frame's reading never passes the 3-frame vote
         if merged_confidence(retry) > merged_confidence(items):
             items = retry
-            ocr.retry_used.append("upscale x1.5")
+            ocr.retry_used.append("upscale x1.5" if scale == 1.5 else f"re-read at {up.shape[1]} px")
     # Retry 2: a phrase cut off with an ellipsis is re-read from a wider crop,
     # and from a mirrored crop (helps only when the webcam feed is mirrored).
     for k, it in enumerate(items):
@@ -200,14 +247,115 @@ def _read_glare_retry(ocr: "RapidOCRWrapper", frames: Sequence[np.ndarray]) -> l
         if crop.size == 0:
             continue
         best = it
+        # a re-read must complete the cut-off text, not swap in a shorter neighbour word
+        need = len(normalize(it["text"].replace("\u2026", "").replace("...", "")))
         for variant, how in ((crop, "wider crop"), (crop[:, ::-1].copy(), "mirrored crop")):
             for cand in ocr.read(variant):
+                if any(e in cand["text"] for e in ELLIPSIS) or len(normalize(cand["text"])) < need:
+                    continue
                 if cand["confidence"] > best["confidence"]:
                     best = {**it, "text": cand["text"], "confidence": cand["confidence"]}
                     ocr.retry_used.append(how)
         items[k] = best
     ocr.last_raw = raw if not ocr.retry_used else items
+    if hasattr(ocr, "last_turn"):
+        ocr.last_turn = turn
     return items
+
+
+# ----------------------------------------------------------------------
+# Page orientation
+# ----------------------------------------------------------------------
+def page_turn(boxes, cls_res) -> int:
+    """Clockwise turn (0, 90, 180 or 270 degrees) that makes the page upright.
+
+    RapidOCR turns a tall text box 90 degrees counter-clockwise before reading it,
+    and its direction classifier then says "180" for any crop that is upside
+    down. So each line votes: wide and not flipped -> 0, wide and flipped ->
+    180, tall and not flipped -> 270, tall and flipped -> 90. Votes are weighted
+    by line length. The page is turned only when one non-zero turn has at
+    least TURN_MIN_SHARE of the weight and at least two lines.
+    """
+    if boxes is None or cls_res is None or len(boxes) != len(cls_res):
+        return 0
+    weight = {0: 0.0, 90: 0.0, 180: 0.0, 270: 0.0}
+    lines = dict.fromkeys(weight, 0)
+    for box, res in zip(boxes, cls_res):
+        try:
+            p = np.asarray(box, dtype=float).reshape(4, 2)
+            label, score = str(res[0]), float(res[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        w = max(np.linalg.norm(p[0] - p[1]), np.linalg.norm(p[2] - p[3]))
+        h = max(np.linalg.norm(p[0] - p[3]), np.linalg.norm(p[1] - p[2]))
+        flipped = "180" in label and score > config.CLS_FLIP_SCORE
+        if h >= 1.5 * max(w, 1.0):
+            turn = 90 if flipped else 270
+        else:
+            turn = 180 if flipped else 0
+        weight[turn] += max(w, h)
+        lines[turn] += 1
+    total = sum(weight.values())
+    best = max(weight, key=weight.get)
+    if best and total and weight[best] >= config.TURN_MIN_SHARE * total and lines[best] >= 2:
+        return best
+    return 0
+
+
+def turn_frames(frames: Sequence[np.ndarray], turn: int) -> list[np.ndarray]:
+    """The frames turned clockwise by turn (90, 180 or 270 degrees)."""
+    import cv2
+    code = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180,
+            270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(turn)
+    return list(frames) if code is None else [cv2.rotate(f, code) for f in frames]
+
+
+def _points(box) -> list[tuple[float, float]] | None:
+    """The four corner points of an OCR box, or None for an [x1, y1, x2, y2] rect."""
+    if len(box) == 4 and isinstance(box[0], (list, tuple, np.ndarray)):
+        return [(float(p[0]), float(p[1])) for p in box]
+    return None
+
+
+def _corners(rect: Sequence[float]) -> list[tuple[float, float]]:
+    x1, y1, x2, y2 = rect
+    return [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+
+
+def _text_angle(boxes: Sequence) -> float:
+    """Tilt of the text lines in radians (0 when below TILT_MIN_DEG).
+
+    Weighted median of the top-edge angle of clearly horizontal lines (at least
+    twice as long as tall), weighted by length; steeper than 45 degrees is ignored.
+    """
+    angles: list[float] = []
+    weights: list[float] = []
+    for box in boxes:
+        pts = _points(box)
+        if pts is None:
+            continue
+        (x0, y0), (x1, y1), _, (x3, y3) = pts
+        w, h = math.hypot(x1 - x0, y1 - y0), math.hypot(x3 - x0, y3 - y0)
+        if w < 2 * h or w < 1:
+            continue
+        a = math.atan2(y1 - y0, x1 - x0)
+        if a > math.pi / 2:
+            a -= math.pi
+        elif a <= -math.pi / 2:
+            a += math.pi
+        if abs(a) > math.pi / 4:
+            continue
+        angles.append(a)
+        weights.append(w)
+    if not angles:
+        return 0.0
+    half, acc, med = sum(weights) / 2, 0.0, 0.0
+    for k in sorted(range(len(angles)), key=angles.__getitem__):
+        acc += weights[k]
+        if acc >= half:
+            med = angles[k]
+            break
+    return med if abs(math.degrees(med)) >= config.TILT_MIN_DEG else 0.0
 
 
 def _center(pts: Sequence[Sequence[float]]) -> tuple[float, float]:
@@ -265,14 +413,24 @@ def vote(reads: Sequence[list[dict]], image_width: float) -> list[dict]:
 _DASHES = re.compile(r"[\-‐‑‒–—−_/]")
 _NON_WORD = re.compile(r"[^\w%\s]")
 _SPACES = re.compile(r"\s+")
+# A percentage the OCR read with a letter for a digit: "10o%", "l00%".
+_PERCENT = re.compile(r"(?<![^\W\d_])(?<!\d)([0-9oil]{1,3})(?=\s?%)")
+_DIGIT_LOOKALIKES = str.maketrans({"o": "0", "i": "1", "l": "1"})
+
+
+def _fix_percent(m: re.Match) -> str:
+    s = m.group(1)
+    return s.translate(_DIGIT_LOOKALIKES) if any(c.isdigit() for c in s) else s
 
 
 def normalize(text: str) -> str:
     """Lowercase, hyphens to spaces, strip punctuation (keeps %), collapse spaces.
 
     "Eco-Friendly," -> "eco friendly";  "100% Sustainable!" -> "100% sustainable"
+    A percentage holding a digit has letter look-alikes fixed: "10o%" -> "100%".
     """
     t = unicodedata.normalize("NFKC", text or "").lower()
+    t = _PERCENT.sub(_fix_percent, t)
     t = _DASHES.sub(" ", t)
     t = _NON_WORD.sub(" ", t)
     return _SPACES.sub(" ", t).strip()
@@ -301,14 +459,22 @@ class PhraseBuilder:
         return normalize(phrase)
 
     def merge(self, ocr_results: Iterable[dict]) -> list[dict]:
+        results = [r for r in ocr_results if (r.get("text") or "").strip()]
+        # On a tilted page, lines are grouped and ordered along the text angle;
+        # "rect" is then measured in that frame, "img_rect" stays in image pixels.
+        theta = _text_angle([r["box"] for r in results])
+        cos_t, sin_t = math.cos(theta), math.sin(theta)
         items = []
-        for r in ocr_results:
-            rect = to_rect(r["box"])
-            items.append({"text": r["text"].strip(), "rect": rect,
+        for r in results:
+            img_rect = to_rect(r["box"])
+            rect = img_rect
+            if theta:
+                pts = _points(r["box"]) or _corners(img_rect)
+                rect = to_rect([[x * cos_t + y * sin_t, -x * sin_t + y * cos_t] for x, y in pts])
+            items.append({"text": r["text"].strip(), "rect": rect, "img_rect": img_rect,
                           "confidence": float(r["confidence"]),
                           "voted": bool(r.get("voted", True)),
                           "h": max(1.0, rect[3] - rect[1])})
-        items = [i for i in items if i["text"]]
         items.sort(key=lambda i: ((i["rect"][1] + i["rect"][3]) / 2, i["rect"][0]))
 
         # 1) group into lines: similar vertical centre and similar height
@@ -342,7 +508,8 @@ class PhraseBuilder:
                     group = [it]
             phrases.append(self._join(group))
 
-        phrases.sort(key=lambda p: (round(((p["box"][1] + p["box"][3]) / 2) / 8), p["box"][0]))
+        phrases.sort(key=lambda p: (round(((p["frame_box"][1] + p["frame_box"][3]) / 2) / 8),
+                                    p["frame_box"][0]))
         return phrases
 
     @staticmethod
@@ -350,9 +517,11 @@ class PhraseBuilder:
         text = " ".join(g["text"] for g in group)
         weights = [max(1, len(g["text"])) for g in group]
         conf = sum(g["confidence"] * w for g, w in zip(group, weights)) / sum(weights)
-        box = [min(g["rect"][0] for g in group), min(g["rect"][1] for g in group),
-               max(g["rect"][2] for g in group), max(g["rect"][3] for g in group)]
-        return {"text": text, "norm": normalize(text), "box": box,
+        box = [min(g["img_rect"][0] for g in group), min(g["img_rect"][1] for g in group),
+               max(g["img_rect"][2] for g in group), max(g["img_rect"][3] for g in group)]
+        frame_box = [min(g["rect"][0] for g in group), min(g["rect"][1] for g in group),
+                     max(g["rect"][2] for g in group), max(g["rect"][3] for g in group)]
+        return {"text": text, "norm": normalize(text), "box": box, "frame_box": frame_box,
                 "confidence": float(conf),
                 "min_confidence": float(min(g["confidence"] for g in group)),
                 "voted": all(g["voted"] for g in group), "parts": len(group)}

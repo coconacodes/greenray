@@ -121,9 +121,14 @@ else. Legal source: Directive (EU) 2024/825, Annex I, as quoted above.</p>
 
 STATE_TEXT = {"FLAGGED": "flagged wording", "NOTHING_FLAGGED": "nothing flagged",
               "UNREADABLE": "unreadable"}
-REASON_TEXT = {"no_text": "no text was found",
+REASON_TEXT = {"no_text": "no text was found (nothing longer than 2 letters or digits)",
                "all_below_threshold": f"every phrase read below {config.UNREADABLE_BELOW:.2f} confidence",
-               "low_confidence": f"nothing reached {config.READABLE_FROM:.2f} confidence"}
+               "low_confidence": f"nothing reached {config.READABLE_FROM:.2f} confidence",
+               "partly_unreadable": (f"some lines stayed below {config.READABLE_FROM:.2f} confidence, "
+                                     "so GreenRay will not say nothing was flagged"),
+               "image_too_small": "the image is too small to hold readable text",
+               "no_words": ("the text read does not look like English or Malay words "
+                            "(probably a blurred or shaken photo)")}
 
 
 def file_sha256(path: Path) -> str:

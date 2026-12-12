@@ -198,3 +198,34 @@ def test_h_key_without_webcam(qtbot, pipeline):
     qtbot.keyClick(w, Qt.Key_H)
     assert w.half_mode is None
     assert w.preview.status == config.HALF_NEEDS_CAMERA
+
+
+# ---------------------------------------------------------------- brutal-test regressions
+def test_glare_retry_never_reads_wider_than_cap():
+    """A 12 MP photo used to be re-read at 6000 px (minutes); now at most 1920 px."""
+    class Photo(FakeOCR):          # the full photo reads poorly, the re-read better
+        def read(self, image):
+            items = super().read(image)
+            items[0]["confidence"] = 0.50 if image.shape[1] == 4032 else 0.80
+            return items
+    ocr = Photo(conf_small=0.50, conf_big=0.80)
+    big = np.zeros((3024, 4032, 3), np.uint8)
+    items = _read_glare_retry(ocr, [big])
+    assert len(ocr.calls) == 2 and ocr.calls[1][0] <= config.GLARE_RETRY_MAX_WIDTH
+    assert ocr.retry_used == [f"re-read at {config.GLARE_RETRY_MAX_WIDTH} px"]
+    # boxes are mapped back to the photo's own coordinates
+    assert items[0]["box"][0] == pytest.approx([100 * 4032 / 800, 100 * 4032 / 800], rel=1e-3)
+
+
+def test_glare_retry_ellipsis_ignores_shorter_neighbour_word():
+    class Cut(FakeOCR):
+        def read(self, image):
+            items = super().read(image)
+            if image.shape[1] < 400:                       # the crop reads a short neighbour word
+                items[0]["text"], items[0]["confidence"] = "Net", 0.99
+            else:
+                items[0]["text"] = "Carbon neutral cof…"
+            return items
+    ocr = Cut(conf_small=0.80, conf_big=0.80)
+    items = _read_glare_retry(ocr, [np.zeros((600, 800, 3), np.uint8)])
+    assert items[0]["text"] == "Carbon neutral cof…"

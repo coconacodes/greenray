@@ -2,10 +2,27 @@
 
 Verdict states (never a compliance verdict):
   FLAGGED          at least one rule matched a phrase read at confidence >= 0.55
-  UNREADABLE       no text; or every phrase below 0.55; or nothing matched and
-                   no phrase reached 0.75 (GreenRay will not say "nothing
-                   flagged" about text it could not read confidently)
-  NOTHING_FLAGGED  no rule matched and at least one phrase reached 0.75
+  UNREADABLE       image too small to hold text; no text (or only specks of
+                   1-2 letters/digits); every phrase below
+                   0.55; or nothing matched and not all of the text was read
+                   clearly: no phrase reached 0.75 ("low_confidence"), or some
+                   phrase of 3+ letters/digits stayed below 0.75
+                   ("partly_unreadable"); or no clearly read line holds a
+                   known English or Malay word ("no_words": confident
+                   nonsense from a blurred photo). GreenRay will not say
+                   "nothing flagged" about text it could not read confidently.
+  NOTHING_FLAGGED  no rule matched, every phrase of 3+ letters/digits reached 0.75,
+                   and the text read holds known words
+
+Mirrored camera: when the reading looks weak (merged confidence below 0.90),
+the mirrored image is read too, and kept, un-mirrored, only if it reads clearly
+better (some webcams mirror their image; mirrored text reads as confident nonsense).
+
+Turned page: when the OCR's direction classifier shows the pack was held upside
+down or sideways, the image is turned upright and read again, so lines keep
+their reading order ("Carbon" before "neutral") and words the classifier
+misjudged line by line are read the right way up. The upright reading is kept
+only if it then reads as upright.
 """
 from __future__ import annotations
 
@@ -15,8 +32,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import config
-from .ocr import LOW_CONFIDENCE, READABLE, UNREADABLE, PhraseBuilder, classify_confidence
+from . import config, words
+from .ocr import (LOW_CONFIDENCE, READABLE, UNREADABLE, PhraseBuilder, classify_confidence,
+                  merged_confidence, turn_frames)
 
 FLAGGED = "FLAGGED"
 NOTHING_FLAGGED = "NOTHING_FLAGGED"
@@ -85,11 +103,49 @@ class Pipeline:
         if not frames:
             raise ValueError("no image to scan")
         t0 = time.perf_counter()
-        if hasattr(self.ocr, "read_with_glare_retry"):
-            items = self.ocr.read_with_glare_retry(frames)
-        else:
-            items = self.ocr.read(frames[0]) if len(frames) == 1 else self.ocr.read_three(frames)
+        h, w = frames[0].shape[:2]
+        if min(h, w) < config.MIN_IMAGE_SIDE:
+            # Nothing that small holds readable text (and OCR on a 1x1 image is slow).
+            return ScanResult(state=STATE_UNREADABLE, flags=[], phrases=[], raw=[], image=frames[0],
+                              seconds={"ocr": 0.0, "rules": 0.0, "total": time.perf_counter() - t0},
+                              unreadable_reason="image_too_small", image_sha256=image_sha256(frames[0]),
+                              rulebook_version=getattr(self.engine, "version", ""),
+                              rule_count=len(getattr(self.engine, "rules", [])), frames_used=len(frames))
+        items = self._read(frames)
         raw = list(self.ocr.last_raw)
+        retry = list(getattr(self.ocr, "retry_used", []))
+        turn = getattr(self.ocr, "last_turn", 0)
+        if items and merged_confidence(items) < config.MIRROR_CHECK_BELOW and hasattr(self.ocr, "read"):
+            flipped = [f[:, ::-1].copy() for f in frames]
+            look = self.ocr.read(flipped[0])
+            mirrored_reads_clearly = (
+                merged_confidence(look) >= config.READABLE_FROM
+                and merged_confidence(look) >= merged_confidence(items) + config.MIRROR_MIN_GAIN
+                and any(_chars(i["text"]) >= config.PARTIAL_MIN_CHARS for i in look))
+            if mirrored_reads_clearly:
+                items = self._read(flipped) if len(flipped) > 1 else look
+                raw = list(self.ocr.last_raw)
+                retry = ["mirrored image"] + list(getattr(self.ocr, "retry_used", []))
+                turn = getattr(self.ocr, "last_turn", 0)
+                frames = flipped          # show and hash the un-mirrored image
+            else:
+                if hasattr(self.ocr, "last_raw"):
+                    self.ocr.last_raw = raw
+                if hasattr(self.ocr, "last_turn"):
+                    self.ocr.last_turn = turn
+        if turn in (90, 180, 270) and items:
+            upright = turn_frames(frames, turn)
+            again = self._read(upright)
+            if again and getattr(self.ocr, "last_turn", 0) == 0:
+                items, raw = again, list(self.ocr.last_raw)
+                retry = (["page upside down, read upright" if turn == 180
+                          else "page sideways, read upright"]
+                         + list(getattr(self.ocr, "retry_used", [])))
+                frames = upright          # show and hash the upright image
+            elif hasattr(self.ocr, "last_raw"):
+                self.ocr.last_raw = raw
+        if hasattr(self.ocr, "retry_used"):
+            self.ocr.retry_used = retry
         t1 = time.perf_counter()
         phrases = self.builder.merge(items)
         for p in phrases:
@@ -109,10 +165,21 @@ class Pipeline:
             state, reason = STATE_UNREADABLE, "all_below_threshold"
         elif flags:
             state = FLAGGED
-        elif any(p["conf_class"] == READABLE for p in phrases):
-            state = NOTHING_FLAGGED
-        else:
+        elif not any(_chars(p["text"]) >= config.PARTIAL_MIN_CHARS for p in phrases):
+            state, reason = STATE_UNREADABLE, "no_text"      # only specks: "A", "e", "5 V"
+        elif not any(p["conf_class"] == READABLE and _chars(p["text"]) >= config.PARTIAL_MIN_CHARS
+                     for p in phrases):
             state, reason = STATE_UNREADABLE, "low_confidence"
+        elif any(p["conf_class"] != READABLE and _chars(p["text"]) >= config.PARTIAL_MIN_CHARS
+                 for p in phrases):
+            # A line we could not read clearly may be the claim: no "nothing flagged".
+            state, reason = STATE_UNREADABLE, "partly_unreadable"
+        elif words.available() and not any(p["conf_class"] == READABLE and words.has_words(p["text"])
+                                           for p in phrases):
+            # Confident nonsense from a blurred or shaken photo ("AOUAPURA"): no verdict.
+            state, reason = STATE_UNREADABLE, "no_words"
+        else:
+            state = NOTHING_FLAGGED
         if state == STATE_UNREADABLE:
             flags = []  # no verdict on a pack we could not read
 
@@ -122,7 +189,17 @@ class Pipeline:
             unreadable_reason=reason, image_sha256=image_sha256(frames[0]),
             rulebook_version=getattr(self.engine, "version", ""),
             rule_count=len(getattr(self.engine, "rules", [])), frames_used=len(frames),
-            ocr_retry=list(getattr(self.ocr, "retry_used", [])))
+            ocr_retry=retry)
+
+    def _read(self, frames):
+        if hasattr(self.ocr, "read_with_glare_retry"):
+            return self.ocr.read_with_glare_retry(frames)
+        return self.ocr.read(frames[0]) if len(frames) == 1 else self.ocr.read_three(frames)
+
+
+def _chars(text: str) -> int:
+    """Letters and digits in a phrase (OCR specks such as "e" or "5 V" do not count)."""
+    return sum(1 for c in text if c.isalnum())
 
 
 def format_console(result: ScanResult) -> str:

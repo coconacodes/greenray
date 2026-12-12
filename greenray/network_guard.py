@@ -7,18 +7,27 @@ install() patches, for the whole Python process:
   http.client.HTTPConnection.connect            non-loopback host -> RuntimeError
   requests.Session.request (only if requests is installed)
 
-Every blocked attempt is appended to logs/net.log with a timestamp. Loopback
-(127.0.0.0/8, ::1, "localhost") and local IPC (AF_UNIX) stay allowed.
+and, as a backstop, a Python audit hook (sys.addaudithook) that sees every
+socket operation inside Python's own socket module, so nothing that goes
+through Python can slip past the patches above:
+  socket.connect / sendto / sendmsg             (also raw _socket sockets and UDP sendmsg)
+  socket.getaddrinfo / gethostbyname / gethostbyaddr / getnameinfo   (every DNS lookup)
 
-Limits (also in docs/DISCLOSURES.md): native code (ONNX Runtime, Qt) does
-not go through Python sockets and is not hooked. GreenRay never asks it to
-use the network; the full proof is running with Wi-Fi off.
+Every blocked attempt is appended to logs/net.log with a timestamp. Loopback
+(127.0.0.0/8, ::1, "localhost"), this machine's own name and local IPC
+(AF_UNIX) stay allowed.
+
+Limits (also in docs/DISCLOSURES.md): native code (ONNX Runtime, Qt) and
+child processes do not go through Python sockets and are not hooked.
+GreenRay never asks them to use the network; the full proof is running
+with Wi-Fi off.
 """
 from __future__ import annotations
 
 import datetime as _dt
 import ipaddress
 import socket
+import sys
 import threading
 import urllib.parse
 from pathlib import Path
@@ -26,7 +35,7 @@ from pathlib import Path
 from . import config
 
 _lock = threading.Lock()
-_state = {"installed": False, "blocked": 0, "log_path": None, "originals": {}}
+_state = {"installed": False, "blocked": 0, "log_path": None, "originals": {}, "hooked": False}
 
 
 # --------------------------------------------------------------------------- helpers
@@ -42,6 +51,34 @@ def _is_loopback_host(host) -> bool:
         return ipaddress.ip_address(host.split("%")[0]).is_loopback
     except ValueError:
         return False
+
+
+def _is_local_name(host) -> bool:
+    """Loopback, or this machine's own host name (looking it up stays on the machine)."""
+    if _is_loopback_host(host):
+        return True
+    try:
+        own = socket.gethostname().lower()
+    except OSError:
+        return False
+    name = host.decode("ascii", "ignore") if isinstance(host, bytes) else str(host)
+    return name.strip("[]").lower() in (own, own.split(".")[0])
+
+
+def _audit(event: str, args) -> None:
+    """sys.addaudithook backstop: every Python socket operation passes through here."""
+    if not _state["installed"] or not event.startswith("socket."):
+        return
+    if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+        _check_address(args[1] if len(args) > 1 else None, f"{event} (audit)")
+    elif event in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr"):
+        if not _is_local_name(args[0]):
+            _block(str(args[0]), f"dns.{event.split('.', 1)[1]} (audit)")
+    elif event == "socket.getnameinfo":
+        sockaddr = args[0]
+        host = sockaddr[0] if isinstance(sockaddr, tuple) and sockaddr else None
+        if not _is_local_name(host):
+            _block(str(host), "dns.getnameinfo (audit)")
 
 
 def _log_path() -> Path:
@@ -82,6 +119,9 @@ def install(log_path: Path | None = None) -> bool:
     if _state["installed"]:
         return True
     _state["log_path"] = log_path
+    if not _state["hooked"]:
+        sys.addaudithook(_audit)    # cannot be removed; inactive while not installed
+        _state["hooked"] = True
     orig = _state["originals"]
     orig["connect"] = socket.socket.connect
     orig["connect_ex"] = socket.socket.connect_ex
@@ -101,7 +141,7 @@ def install(log_path: Path | None = None) -> bool:
         return orig["sendto"](self, data, *args)
 
     def getaddrinfo(host, *args, **kwargs):
-        if not _is_loopback_host(host):
+        if not _is_local_name(host):
             _block(str(host), "dns.getaddrinfo")
         return orig["getaddrinfo"](host, *args, **kwargs)
 
@@ -160,7 +200,7 @@ def uninstall() -> None:
     if "requests" in orig:
         import requests
         requests.Session.request = orig["requests"]
-    _state.update(installed=False, blocked=0, log_path=None, originals={})
+    _state.update(installed=False, blocked=0, log_path=None, originals={})   # the audit hook goes quiet
 
 
 def verify() -> bool:
@@ -169,7 +209,7 @@ def verify() -> bool:
     Every non-loopback call through a patched entry point is blocked, so with
     the patches intact no unblocked Python-level call can have happened.
     """
-    if not _state["installed"]:
+    if not _state["installed"] or not _state["hooked"]:
         return False
     import urllib.request
     p = _state["originals"]["patched"]

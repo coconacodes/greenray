@@ -36,9 +36,24 @@ def setup_logging() -> None:
                         handlers=[logging.FileHandler(config.APP_LOG, encoding="utf-8")])
 
 
+PHOTO_TYPES = "Images (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"
+LOAD_FAILED = ("Could not open that file as an image. GreenRay reads PNG, JPG, BMP, WEBP and "
+               "TIFF; export iPhone HEIC photos as JPG first.")
+
+
 def load_image(path: str | Path) -> np.ndarray:
+    """Read a photo (any path, including non-ASCII). FileNotFoundError if it is not an image."""
     import cv2
-    img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    try:
+        data = np.fromfile(str(path), dtype=np.uint8)
+    except OSError as exc:
+        raise FileNotFoundError(f"cannot read image: {path} ({exc.strerror or exc})") from exc
+    img = None
+    if data.size:
+        try:
+            img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+        except cv2.error:
+            img = None
     if img is None:
         raise FileNotFoundError(f"cannot read image: {path}")
     return img
@@ -260,7 +275,7 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
 
         # -------------------------------------------------------------- scanning
         def scan_image(self, image: np.ndarray):
-            self.scan_frames([image])
+            return self.scan_frames([image])
 
         def scan_frames(self, frames):
             from . import network_guard
@@ -323,9 +338,20 @@ def make_main_window(pipeline, camera: Camera | None = None, camera_index: int =
 
         def load_photo_dialog(self):
             path, _ = QFileDialog.getOpenFileName(self, "Load a pack photo", str(config.MOCKS_DIR),
-                                                  "Images (*.png *.jpg *.jpeg *.bmp)")
+                                                  PHOTO_TYPES)
             if path:
-                self.scan_image(load_image(path))
+                self.scan_path(path)
+
+        def scan_path(self, path):
+            """Scan a photo file; a file that is not an image gets a message, not a crash."""
+            try:
+                image = load_image(path)
+            except FileNotFoundError:
+                log.warning("cannot read image %s", path)
+                self.note.setText(LOAD_FAILED)
+                self.note.show()
+                return None
+            return self.scan_image(image)
 
         def _back_from_limits(self):
             if self.result is not None:
@@ -403,6 +429,13 @@ def main(argv=None) -> int:
     setup_logging()
     from . import network_guard
     network_guard.install()      # before any model or Qt code runs
+    for p in [args.image, args.camera_file, *(args.compare or [])]:
+        if p:
+            try:
+                load_image(p)
+            except FileNotFoundError as exc:
+                print(f"{exc}. {LOAD_FAILED}")
+                return 2
     if args.headless:
         if args.compare:
             from .compare import compare

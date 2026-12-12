@@ -6,25 +6,38 @@ network service, a cloud API or a language model.
 
 ```
 [Webcam 1280x720] -> freeze 3 frames, sharpest first           (camera.py)
-        |            or --image PATH / L key (photo fallback)
+        |            or --image PATH / L key (photo fallback; PNG, JPG, BMP, WEBP, TIFF)
         |            or H: top half + bottom half stacked to 1280x1440
+        |            image under 32 px a side -> UNREADABLE at once (no OCR)
         v
-RapidOCR (PP-OCRv4 det + rec, ONNX Runtime, CPU)               (ocr.py)
+RapidOCR (PP-OCRv4 det + cls + rec, ONNX Runtime, CPU)         (ocr.py)
   -> text boxes + confidence; 3-frame vote (2 of 3 above 0.70)
-  glare retry: merged confidence < 0.60 -> re-read sharpest frame at 1.5x,
-  kept only if it reads better; a phrase cut off with "..." -> wider crop
+  glare retry: merged confidence < 0.60 -> re-read sharpest frame at 1.5x
+  (never wider than 1920 px), kept only if it reads better;
+  a phrase cut off with "..." -> wider crop
+  mirror check: merged confidence < 0.90 -> also read the mirrored frame,
+  kept (un-mirrored) only if it reads clearly better
+  page turn: the direction classifier's votes show the pack upside down or
+  sideways -> the image is turned upright and read again        (pipeline.py)
         v
 Phrase builder: merge boxes on one line, normalise              (ocr.py)
-  (lowercase, hyphens -> spaces, punctuation stripped, % kept)
+  (lowercase, hyphens -> spaces, punctuation stripped, % kept,
+  "10o%" -> "100%"); on a page tilted 3+ degrees, lines are grouped and
+  ordered along the text angle
         v
-Rule engine: exact -> fuzzy (partial_ratio >= 90) -> regex      (rule_engine.py)
+Rule engine: exact / joined -> fuzzy -> regex                    (rule_engine.py)
+  exact ignores spaces inside a pattern; joined accepts a claim glued to a
+  neighbour word; fuzzy is partial_ratio >= 90 with at most 1 changed letter
+  (2 from 16 letters); claims split over two stacked lines are joined;
+  per-rule exclusions (company names, addresses, "net zero by 2040")
   rules.yaml + quotes.json; rules without a VERIFIED-EXCERPT quote do not load
   -> RED / AMBER flags, each with Annex I point, reason, fix, quote
         v
 Context rules                                                    (context.py)
   EU Ecolabel + licence code      -> 4a RED down to AMBER
   specific quantifier within 20 ch -> 4a RED down to AMBER
-  offset / compensation on pack    -> 4c AMBER up to RED
+  offset wording on the claim line, on an emissions line, or on
+  the next line starting "through" / "via" / "melalui" ...    -> 4c AMBER up to RED
         v
 Verdict merger                                                   (pipeline.py)
   FLAGGED / UNREADABLE / NOTHING FLAGGED  (never a compliance verdict)
@@ -42,8 +55,9 @@ HTML report on Save (S): one self-contained file, image as base64 (report.py)
   no scripts, fonts or links; opened as a local file
 
 Network guard (network_guard.py), installed before anything else:
-every non-loopback socket connect / sendto / DNS lookup raises and is logged
-to logs/net.log.
+every non-loopback socket connect / sendto / sendmsg / DNS lookup raises and
+is logged to logs/net.log (patched functions plus a Python audit hook, so raw
+_socket calls are caught too).
 ```
 
 ## Verdict states
@@ -51,12 +65,14 @@ to logs/net.log.
 | State | When | What the screen says |
 |---|---|---|
 | FLAGGED | at least one rule matched a phrase read with confidence >= 0.55 | boxes + side panel with the cited rule |
-| UNREADABLE | no text, or every phrase below 0.55, or no phrase at 0.75+ and nothing matched | "Unreadable..." plus the raw text that was read |
-| NOTHING FLAGGED | no rule matched and at least one phrase at 0.75+ | "Nothing flagged by our 31 rules. This is not a compliance certificate..." plus the phrases read |
+| UNREADABLE | nothing matched and: the image is too small; no text (or only specks of 1-2 letters or digits); every phrase below 0.55; no phrase at 0.75+; a line of 3+ letters or digits stayed below 0.75; or no clearly read line holds a known English or Malay word | "Unreadable..." with the reason, plus the raw text that was read |
+| NOTHING FLAGGED | no rule matched, every phrase of 3+ letters or digits at 0.75+, and the text holds known words | "Nothing flagged by our 31 rules. This is not a compliance certificate..." plus the phrases read, and a note that a claim missing from them was too small or blurred to read |
 
-The third UNREADABLE case (nothing matched, every phrase between 0.55 and
-0.75) is deliberately conservative: GreenRay does not say "nothing flagged"
-about text it could not read confidently.
+The UNREADABLE cases after the first two are deliberately conservative:
+GreenRay does not say "nothing flagged" about text it could not read
+confidently. The known-word check (greenray/words.py, a fixed list from
+rulebook/words.txt, not a classifier) stops a blurred photo that the OCR read
+as confident nonsense ("AOUAPURA") from being called "nothing flagged".
 
 ## Severity
 
@@ -73,7 +89,8 @@ about text it could not read confidently.
 | `greenray/ocr.py` | RapidOCR wrapper, 3-frame vote, phrase builder, confidence classes |
 | `greenray/rule_engine.py` | loads and validates the rulebook, matches phrases |
 | `greenray/context.py` | context rules that adjust severity |
-| `greenray/pipeline.py` | image -> ScanResult (state, flags, phrases, timings) |
+| `greenray/pipeline.py` | image -> ScanResult (state, flags, phrases, timings), mirror check, page turn |
+| `greenray/words.py` | known-word check for NOTHING FLAGGED (rulebook/words.txt, wordfreq, CC BY-SA 4.0) |
 | `greenray/overlay.py` | PySide6 result views |
 | `greenray/app.py` | entry point, keyboard (SPACE, 1-9, S, C, H, L, F11, ESC), camera loop |
 | `greenray/compare.py` | two-pack wording comparison and its wording check |

@@ -361,10 +361,17 @@ class UnreadableView(MessageView):
                "below our threshold. Try moving the pack closer, avoiding glare, or tilting "
                "the pack away from the lamp.")
     REASONS = {
-        "no_text": "No text was found in the image.",
+        "no_text": "No text was found in the image (nothing longer than 2 letters or digits).",
         "all_below_threshold": f"Every phrase read below {config.UNREADABLE_BELOW:.2f} confidence.",
         "low_confidence": (f"Nothing reached {config.READABLE_FROM:.2f} confidence, so GreenRay "
                            "will not say 'nothing flagged'."),
+        "partly_unreadable": (f"Some lines stayed below {config.READABLE_FROM:.2f} confidence (listed "
+                              "below). One of them may be a claim, so GreenRay will not say "
+                              "'nothing flagged'. Hold still and move closer."),
+        "image_too_small": "The image is too small to hold readable text.",
+        "no_words": ("The text read does not look like English or Malay words, so the photo is "
+                     "probably blurred or shaken. GreenRay will not say 'nothing flagged'. "
+                     "Hold the pack still and scan again."),
     }
 
     def __init__(self, parent=None):
@@ -396,7 +403,9 @@ class NothingFlaggedView(MessageView):
     def set_result(self, result) -> None:
         self.message.setText(
             f"Nothing flagged by our {result.rule_count} rules. This is not a compliance "
-            "certificate. The pack may carry claims our rules do not yet cover.")
+            "certificate. The pack may carry claims our rules do not yet cover. Only the lines "
+            "below were read: if a claim on the pack is missing from them, it was too small or "
+            "blurred to read. Move closer and scan again.")
         self.sub.setText("")
         self.items.setText("\n".join(f"{p['confidence']:.2f}   {p['text']}" for p in result.phrases))
 

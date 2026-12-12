@@ -236,3 +236,89 @@ def test_report_no_network(window, qtbot, no_browser):
         assert network_guard.blocked_count() == 0
     finally:
         network_guard.uninstall()
+
+
+# ---------------------------------------------------------------- brutal-test regressions
+class _FixedOCR:
+    """read() returns fixed phrases (text, confidence), one per line."""
+
+    def __init__(self, lines):
+        self.lines = lines
+        self.last_raw = []
+
+    def read(self, _img):
+        self.last_raw = [{"text": t, "confidence": c, "voted": True,
+                          "box": [[0, 50 * i], [300, 50 * i], [300, 50 * i + 40], [0, 50 * i + 40]]}
+                         for i, (t, c) in enumerate(self.lines)]
+        return [dict(r) for r in self.last_raw]
+
+
+def _scan_fixed(pipeline, lines, shape=(400, 600, 3)):
+    import numpy as np
+    from greenray.pipeline import Pipeline
+    return Pipeline(ocr=_FixedOCR(lines), engine=pipeline.engine).scan(np.full(shape, 255, np.uint8))
+
+
+def test_unclear_line_blocks_nothing_flagged(pipeline):
+    """Brand read clearly but the claim line unclear: no 'nothing flagged'."""
+    r = _scan_fixed(pipeline, [("GRANOLA", 0.99), ("Mde wth sstnbl frmng", 0.62)])
+    assert r.state == "UNREADABLE" and r.unreadable_reason == "partly_unreadable"
+
+
+def test_specks_do_not_block_or_earn_nothing_flagged(pipeline):
+    r = _scan_fixed(pipeline, [("Jasmine rice", 0.97), ("e", 0.40), ("5 V", 0.60)])
+    assert r.state == "NOTHING_FLAGGED"
+    r = _scan_fixed(pipeline, [("A", 0.99), ("E", 0.23)])
+    assert r.state == "UNREADABLE" and r.unreadable_reason == "no_text"
+
+
+def test_tiny_image_is_unreadable_without_ocr(pipeline):
+    import numpy as np
+    from greenray.pipeline import Pipeline
+
+    class NoOCR:
+        last_raw = []
+
+        def read(self, _img):
+            raise AssertionError("OCR must not run on a 1x1 image")
+    r = Pipeline(ocr=NoOCR(), engine=pipeline.engine).scan(np.zeros((1, 1, 3), np.uint8))
+    assert r.state == "UNREADABLE" and r.unreadable_reason == "image_too_small"
+
+
+def test_mirrored_camera_image_is_read_unmirrored(pipeline):
+    """A webcam that mirrors its image: the text reads as confident nonsense unless un-mirrored."""
+    img = load("mock_01_water.png")
+    r = pipeline.scan(img[:, ::-1].copy())
+    assert r.state == "FLAGGED" and "mirrored image" in r.ocr_retry
+    assert any(f["rule_id"] == "r4a_001" for f in r.flags)
+    assert (r.image == img).all()                     # shown and hashed un-mirrored
+
+
+def test_normal_pack_never_takes_mirrored_reading(pipeline):
+    for name in ("mock_01_water.png", "clean_02_rice.png", "unreadable_blur.png"):
+        assert "mirrored image" not in pipeline.scan(load(name)).ocr_retry, name
+
+
+def test_bad_photo_file_shows_message_not_crash(window, tmp_path):
+    from greenray.app import LOAD_FAILED, load_image
+    empty = tmp_path / "empty.jpg"
+    empty.write_bytes(b"")
+    junk = tmp_path / "junk.png"
+    junk.write_text("not an image")
+    for p in (empty, junk, tmp_path / "missing.png"):
+        with pytest.raises(FileNotFoundError):
+            load_image(p)
+        assert window.scan_path(str(p)) is None
+        assert window.note.isVisible() and window.note.text() == LOAD_FAILED
+
+
+def test_cli_bad_image_exits_cleanly(tmp_path):
+    import subprocess
+    import sys
+    from tests.conftest import ROOT
+    bad = tmp_path / "bad.jpg"
+    bad.write_bytes(b"\xff\xd8\xff\xe0garbage")
+    out = subprocess.run([sys.executable, "-m", "greenray.app", "--image", str(bad), "--headless"],
+                         cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 2 and "Traceback" not in out.stderr
+    assert "Could not open that file as an image" in out.stdout

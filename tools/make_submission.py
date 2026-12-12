@@ -54,6 +54,8 @@ OTHER_SOURCES = [
     "Freshfields, \"EmpCo goes live\" (May 2026): infringement proceedings over transposition",
     "Bird & Bird on the adoption of the Directive: examples of generic environmental claims",
     "RapidOCR (https://github.com/RapidAI/RapidOCR): Apache-2.0 licence for the code and the converted models",
+    "wordfreq 3.1.1 by Robyn Speer (https://github.com/rspeer/wordfreq): the English and Malay "
+    "word list in rulebook/words.txt, CC BY-SA 4.0",
     "climatebert/environmental_claims dataset card: labels are claim / not claim, which is why "
     "GreenRay has no vagueness score",
     "Prior art: EcoClaim, Veridex, greenwashing-detection-app, greenwashing-check (see prior_art.md)",

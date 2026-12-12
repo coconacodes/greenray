@@ -24,6 +24,24 @@ GROUPS = [("4a_generic", "Point 4a: generic environmental claims"),
           ("10a_legal", "Point 10a: legal requirements presented as a feature")]
 
 
+def _code(rx: str) -> str:
+    return "`" + rx.replace("|", "\\|") + "`"
+
+
+def _skips(r) -> str:
+    """The rule's exclusions, as written in rules.yaml."""
+    out = []
+    if r.exclude:
+        out.append("match contains " + ", ".join(f"`{x}`" for x in r.exclude))
+    if r.phrase_excludes:
+        out.append("line has " + " or ".join(_code(x.pattern) for x in r.phrase_excludes))
+    if r.followed_excludes:
+        out.append("followed by " + " or ".join(_code(x.pattern) for x in r.followed_excludes))
+    if r.standalone_only:
+        out.append("inside another rule's match")
+    return "; ".join(out) or "-"
+
+
 def render() -> str:
     eng = RuleEngine()
     out = [f"# GreenRay rules (rulebook v{eng.version}, {len(eng.rules)} rules)", "",
@@ -32,17 +50,24 @@ def render() -> str:
            "AMBER: lawful only with evidence the camera cannot see.", "",
            "Context rules: an EU Ecolabel with its licence code, or a specific quantifier "
            "(\"80% recycled PET\") within 20 characters, turns a generic 4a RED into AMBER. "
-           "Any \"offset\" or \"compensation\" wording on the pack turns a 4c AMBER into RED.", "",
+           "Offsetting wording (\"offset\", \"compensation\") turns a 4c AMBER into RED when it is "
+           "not negated and is about emissions: on the claim's own line, on a line naming "
+           "emissions/CO2/carbon/climate, or on the next line starting \"through/via/by\".", "",
+           "Matching: spaces the OCR dropped are ignored (\"Carbonneutral\"); a claim the OCR glued "
+           "to the next word (\"100%sustainablecotton\") still matches when the glued part is a "
+           "separate word of 4+ letters; OCR typos match with at most one changed letter (two for "
+           "long patterns). A match right after a negation (not, non, isn't, bukan, tidak) is skipped.", "",
            "Not rules, on purpose: bare \"green\" and bare \"hijau\" (colours and flavours), "
            "\"non-toxic\" (not point 10a), company targets such as \"net zero by 2040\" "
            "(Article 6(2)(d), not checked).", ""]
     for key, title in GROUPS:
         rules = [r for r in eng.rules if r.group == key]
-        out += [f"## {title} ({len(rules)})", "", "| Rule | Wording matched | Severity | Context |",
-                "|---|---|---|---|"]
+        out += [f"## {title} ({len(rules)})", "",
+                "| Rule | Wording matched | Severity | Context | Not matched when |",
+                "|---|---|---|---|---|"]
         for r in rules:
             pats = ", ".join(f"`{p}`" for p in r.patterns) if r.pattern_type == "exact" else "seal-style regex: `" + r.patterns[0].replace("|", "\\|") + "`"
-            out.append(f"| {r.id} | {pats} | {r.severity} | {', '.join(r.context) or '-'} |")
+            out.append(f"| {r.id} | {pats} | {r.severity} | {', '.join(r.context) or '-'} | {_skips(r)} |")
         out.append("")
     out += ["## Quotes (verified excerpts of Annex I)", ""]
     for qid, q in eng.quotes.items():

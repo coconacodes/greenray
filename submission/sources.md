@@ -16,6 +16,7 @@ Links were not opened during the build (no internet in the build container). Che
 - Freshfields, "EmpCo goes live" (May 2026): infringement proceedings over transposition
 - Bird & Bird on the adoption of the Directive: examples of generic environmental claims
 - RapidOCR (https://github.com/RapidAI/RapidOCR): Apache-2.0 licence for the code and the converted models
+- wordfreq 3.1.1 by Robyn Speer (https://github.com/rspeer/wordfreq): the English and Malay word list in rulebook/words.txt, CC BY-SA 4.0
 - climatebert/environmental_claims dataset card: labels are claim / not claim, which is why GreenRay has no vagueness score
 - Prior art: EcoClaim, Veridex, greenwashing-detection-app, greenwashing-check (see prior_art.md)
 
@@ -25,5 +26,5 @@ Every measured number in this package is copied from docs/RESULTS.md, which only
 
 - Rules (31), version and test counts: section 'tests' (tools/run_tests.py)
 - Mock-pack self-check (13 of 13 claims, 11 packs): section 'mock' (tools/eval_real.py --dir mocks)
-- Speed (0.36 s photo, 1.10 s camera): section 'speed' (tools/bench.py)
+- Speed (0.27 s photo, 0.81 s camera): section 'speed' (tools/bench.py)
 - Real packs: none measured yet

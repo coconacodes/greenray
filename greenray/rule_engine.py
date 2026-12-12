@@ -10,12 +10,25 @@ Matching (per phrase, then per pair of stacked lines)
   1. exact   pattern found in the phrase, ignoring spaces inside the pattern
              (the OCR often drops spaces: "Carbonneutral"), with word
              boundaries at both ends ("unsustainable" does not match).
+     joined  the same, when the OCR also glued the claim to the next or previous
+             word ("100%sustainablecotton", "madewithsustainable"): accepted only
+             for patterns of 6+ letters, when the glued-on part is 4+ letters, is
+             not a word ending ("-ness", "-kan") or a negation ("anti", "tidak"),
+             and the glued run is long enough not to be one ordinary word
+             ("evergreen", "greenhouse" and "unsustainable" never match).
   2. fuzzy   rapidfuzz partial_ratio >= 90 on the space-free text, snapped to
-             word boundaries, for patterns of 6+ letters (OCR typos: "Eco-frlendly").
+             word boundaries, for patterns of 6+ letters (OCR typos: "Eco-frlendly"),
+             and at most one changed letter (two for patterns of 16+ letters), so a
+             different word ("unstainable" for "sustainable") is not a typo.
   3. regex   for the two 2a label rules.
-  A match right after a negation ("non", "not", "bukan", "tidak") is skipped.
+  A match right after a negation ("non", "not", "isn't", "bukan", "tidak", ...) is skipped.
+  Optional per-rule exclusions: exclude_if_contains (inside the match),
+  exclude_if_phrase_has (anywhere in the phrase: "Taman Lestari" is an address)
+  and exclude_if_followed_by (right after the match: "net zero by 2040" is a
+  company target).
   A match inside a longer match for the SAME annex point is dropped (the more
-  specific rule wins); matches for different points are all kept.
+  specific rule wins); matches for different points are all kept, except for
+  rules marked standalone_only (bare "eco"), which are dropped inside any other match.
 """
 from __future__ import annotations
 
@@ -32,7 +45,16 @@ from .ocr import normalize
 
 log = logging.getLogger(__name__)
 
-NEGATIONS = {"non", "not", "bukan", "tidak"}
+NEGATIONS = {"non", "not", "no", "never", "isnt", "arent", "wasnt", "werent", "doesnt", "dont",
+             "bukan", "bukannya", "tidak", "tak", "tiada"}
+# A word glued in front of a claim that negates it ("antisustainable", "tidaklestari").
+GLUE_NEGATIONS = ("anti", "non", "not", "no", "never", "bukan", "tidak", "tak", "tiada", "tanpa")
+# Word endings: "sustainableness", "lestarikan" are one word, not a claim glued to the next word.
+GLUE_SUFFIX = re.compile(r"(?:ness|nesses|ment|ments|ity|ities|ism|isms|ist|ists|ion|ions|ings|ingly|"
+                         r"ably|ibly|edly|ized|ised|izes|ises|ization|isation|kan|kannya|annya|nya|lah)")
+# Ordinary words a multi-word pattern's last (or first) word can run into.
+GLUE_REAL_WORDS = {"greenhouse", "greenhouses", "greenwood", "greenland", "greenery", "evergreen",
+                   "wintergreen", "freestyle", "freeway", "freehold", "freelance", "freeware"}
 SEVERITIES = {"RED", "AMBER"}
 REQUIRED_KEYS = ("id", "annex_point", "pattern_type", "pattern", "severity", "plain_reason",
                  "what_would_make_it_lawful", "source_quote_id", "verification_status")
@@ -56,6 +78,9 @@ class Rule:
     context: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     regexes: list[re.Pattern] = field(default_factory=list)
+    phrase_excludes: list[re.Pattern] = field(default_factory=list)
+    followed_excludes: list[re.Pattern] = field(default_factory=list)
+    standalone_only: bool = False
 
 
 @dataclass
@@ -89,7 +114,56 @@ def _bounded(text: str, start: int, end: int) -> bool:
 
 def _negated(text: str, start: int) -> bool:
     words = text[:start].split()
-    return bool(words) and words[-1] in NEGATIONS
+    if not words:
+        return False
+    if words[-1] in NEGATIONS:
+        return True
+    # "isn't" is normalised to "isn t": a lone "t" after a word ending in "n" is "n't"
+    return words[-1] == "t" and len(words) >= 2 and words[-2].endswith("n")
+
+
+def _run_before(text: str, i: int, alnum: bool = False) -> str:
+    """The letters (or letters and digits) directly before position i."""
+    ok = str.isalnum if alnum else _is_letter
+    j = i
+    while j > 0 and ok(text[j - 1]):
+        j -= 1
+    return text[j:i]
+
+
+def _run_after(text: str, i: int, alnum: bool = False) -> str:
+    """The letters (or letters and digits) from position i on."""
+    ok = str.isalnum if alnum else _is_letter
+    j = i
+    while j < len(text) and ok(text[j]):
+        j += 1
+    return text[i:j]
+
+
+def _joined(text: str, start: int, end: int, pattern: str) -> bool:
+    """True when a space-free match failed the word-boundary test only because the
+    OCR glued it to a neighbouring word (see the module docstring)."""
+    compact = pattern.replace(" ", "")
+    if len(compact) < config.JOIN_MIN_PATTERN_LEN:
+        return False
+    words = pattern.split()
+    if start > 0 and _is_letter(text[start - 1]):            # glued on the left
+        left = _run_before(text, start)
+        head = left + _run_after(text, start, alnum=True)     # glued part + first pattern word
+        if len(left) < config.JOIN_MIN_GLUED or len(head) < config.JOIN_MIN_RUN:
+            return False
+        if left.endswith(GLUE_NEGATIONS) or head in GLUE_REAL_WORDS:
+            return False
+    if end < len(text) and _is_letter(text[end]):            # glued on the right
+        right = _run_after(text, end)
+        tail = _run_before(text, end, alnum=True) + right     # last pattern word + glued part
+        if len(right) < config.JOIN_MIN_GLUED or GLUE_SUFFIX.fullmatch(right):
+            return False
+        if tail in GLUE_REAL_WORDS:
+            return False
+        if len(words) == 1 and len(tail) < config.JOIN_MIN_RUN:
+            return False
+    return True
 
 
 class RuleEngine:
@@ -145,6 +219,12 @@ class RuleEngine:
                 return f"bad regex: {exc}"
         else:
             return f"unknown pattern_type {raw['pattern_type']!r}"
+        for key in ("exclude_if_phrase_has", "exclude_if_followed_by"):
+            try:
+                for p in raw.get(key) or []:
+                    re.compile(p)
+            except re.error as exc:
+                return f"bad regex in {key}: {exc}"
         return None
 
     def _build(self, raw: dict, order: int) -> Rule:
@@ -156,7 +236,10 @@ class RuleEngine:
                     quote_id=str(raw["source_quote_id"]), quote=q["quote"], quote_url=q["url"],
                     order=order, fuzzy=bool(raw.get("fuzzy", True)),
                     context=list(raw.get("context") or []),
-                    exclude=[normalize(e).replace(" ", "") for e in raw.get("exclude_if_contains") or []])
+                    exclude=[normalize(e).replace(" ", "") for e in raw.get("exclude_if_contains") or []],
+                    phrase_excludes=[re.compile(p) for p in raw.get("exclude_if_phrase_has") or []],
+                    followed_excludes=[re.compile(p) for p in raw.get("exclude_if_followed_by") or []],
+                    standalone_only=bool(raw.get("standalone_only", False)))
         if rule.pattern_type == "regex":
             rule.regexes = [re.compile(p) for p in rule.patterns]
         return rule
@@ -181,6 +264,11 @@ class RuleEngine:
                     span_compact = text[start:end].replace(" ", "")
                     if any(x in span_compact for x in rule.exclude):
                         continue
+                    if any(rx.search(text) for rx in rule.phrase_excludes):
+                        continue
+                    after = text[end:].lstrip()
+                    if any(rx.match(after) for rx in rule.followed_excludes):
+                        continue
                     hits.append(Hit(rule, start, end, method, pattern))
         return self._dedupe(hits)
 
@@ -195,12 +283,16 @@ class RuleEngine:
             start, end = index[i], index[i + len(pc) - 1] + 1
             if _bounded(text, start, end):
                 out.append((start, end, "exact"))
+            elif _joined(text, start, end, pattern):
+                out.append((start, end, "joined"))
             pos = i + 1
 
     @staticmethod
     def _fuzzy(pattern, text, compact, index):
         from rapidfuzz import fuzz
+        from rapidfuzz.distance import Levenshtein
         pc = pattern.replace(" ", "")
+        max_edits = 1 if len(pc) < config.FUZZY_TWO_EDITS_FROM else 2
         if len(pc) < config.FUZZY_MIN_PATTERN_LEN or not compact:
             return []
         if pc in compact:
@@ -208,7 +300,8 @@ class RuleEngine:
             # sits inside a longer word ("unsustainable"): not an OCR error.
             return []
         if len(compact) <= len(pc):
-            if fuzz.ratio(pc, compact) >= config.FUZZY_CUTOFF:
+            if (fuzz.ratio(pc, compact) >= config.FUZZY_CUTOFF
+                    and Levenshtein.distance(pc, compact) <= max_edits):
                 return [(0, len(text), "fuzzy")]
             return []
         al = fuzz.partial_ratio_alignment(pc, compact, score_cutoff=config.FUZZY_CUTOFF)
@@ -228,6 +321,8 @@ class RuleEngine:
         # means a different word, not a misread of this one.
         if abs(len(span) - len(pc)) > 1 or fuzz.ratio(pc, span) < config.FUZZY_CUTOFF:
             return []
+        if Levenshtein.distance(pc, span) > max_edits:
+            return []
         return [(start, end, "fuzzy")]
 
     @staticmethod
@@ -239,7 +334,10 @@ class RuleEngine:
                           and h.end <= k.end for k in kept)
             if not covered:
                 kept.append(h)
-        return kept
+        # a standalone-only rule (bare "eco") says nothing new inside another match
+        # ("eco certified" is already a 2a seal flag)
+        return [h for h in kept if not (h.rule.standalone_only and any(
+            k is not h and k.start <= h.start and h.end <= k.end for k in kept))]
 
     def match(self, phrases: list[dict]) -> list[dict]:
         """Flags for a list of phrases (PhraseBuilder output, reading order)."""
@@ -248,6 +346,7 @@ class RuleEngine:
             for h in self.match_text(ph["norm"]):
                 flags.append(self._flag(h, ph, i, ph["norm"], sub_box=True))
         # claims split over two stacked lines ("Carbon" / "neutral")
+        stacked: list[dict] = []
         for i in range(len(phrases) - 1):
             a, b = phrases[i], phrases[i + 1]
             if not _stacked(a, b):
@@ -262,7 +361,28 @@ class RuleEngine:
                                   max(a["box"][2], b["box"][2]), b["box"][3]],
                           "confidence": min(a["confidence"], b["confidence"]),
                           "conf_class": _worst(a.get("conf_class"), b.get("conf_class"))}
-                flags.append(self._flag(h, merged, i, combined, sub_box=False))
+                f = self._flag(h, merged, i, combined, sub_box=False)
+                f["stacked_cut"] = cut
+                stacked.append(f)
+        if stacked:
+            # A one-line flag that is part of a two-line claim for the same point
+            # ("Eco-" / "friendly": bare "eco" on line 1) is the same claim twice.
+            def inside(f: dict) -> bool:
+                for s in stacked:
+                    if s["annex_point"] != f["annex_point"] and not f.get("standalone_only"):
+                        continue
+                    a, b = s["span"]
+                    cut = s["stacked_cut"]
+                    if f["phrase_index"] == s["phrase_index"] and a <= f["span"][0] and f["span"][1] <= cut:
+                        return True
+                    if (f["phrase_index"] == s["phrase_index"] + 1
+                            and cut + 1 + f["span"][0] >= a and cut + 1 + f["span"][1] <= b):
+                        return True
+                return False
+            flags = [f for f in flags if not inside(f)] + stacked
+        for f in flags:
+            f.pop("stacked_cut", None)
+            f.pop("standalone_only", None)
         return flags
 
     @staticmethod
@@ -283,14 +403,19 @@ class RuleEngine:
                 "pattern": h.pattern, "context": list(r.context),
                 "confidence": float(ph.get("confidence", 1.0)),
                 "conf_class": ph.get("conf_class", "READABLE"),
-                "phrase_index": index, "span": [h.start, h.end], "context_note": ""}
+                "phrase_index": index, "span": [h.start, h.end], "context_note": "",
+                "standalone_only": r.standalone_only}
 
 
 def _stacked(a: dict, b: dict) -> bool:
-    """b sits directly under a and overlaps it horizontally."""
-    ah = a["box"][3] - a["box"][1]
-    gap = b["box"][1] - a["box"][3]
-    overlap = min(a["box"][2], b["box"][2]) - max(a["box"][0], b["box"][0])
+    """b sits directly under a and overlaps it horizontally.
+
+    Measured along the text lines ("frame_box") so that a tilted page counts too.
+    """
+    ra, rb = a.get("frame_box") or a["box"], b.get("frame_box") or b["box"]
+    ah = ra[3] - ra[1]
+    gap = rb[1] - ra[3]
+    overlap = min(ra[2], rb[2]) - max(ra[0], rb[0])
     return -0.3 * ah <= gap <= 0.8 * ah and overlap > 0
 
 

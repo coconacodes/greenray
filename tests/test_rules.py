@@ -135,6 +135,15 @@ def test_rule_with_mismatched_quote_rejected(tmp_path):
     "Jasmine green tea", "Teh hijau", "Kek hijau pandan", "Unsustainable fishing harms reefs",
     "Non-biodegradable film", "Net zero by 2040", "Dermatologist approved", "EU Ecolabel certified",
     "Ecology lesson", "Free delivery", "Green apple flavour",
+    # brutal-test regressions: names, addresses, near-words, seal look-alikes, negations
+    "Made by Lestari Sdn Bhd", "Taman Lestari Putra, Selangor", "No. 5, Jalan Lestari 3, 47100 Puchong",
+    "Dewi Lestari", "Novel oleh Sri Lestari", "SitiLestari",
+    "Dermatologist recommended and approved", "Greenhouse grown, USDA certified", "Decor approved",
+    "Second-hand, quality certified", "Unstainable fabric", "Stainable wood filler",
+    "Isn't carbon neutral", "Isn’t carbon neutral", "Evergreen products", "Go greenhouse",
+    "Unsustainablefishing", "Antisustainable", "Isnotsustainablecotton", "Lestarikan alam",
+    "Kelestarian", "Net zero 2050", "Net zero target", "EcoLeaf",
+    "MadebyLestariSdnBhd", "TamanLestariPutra,Selangor", "No. 5, JalanLestari 3, 47100Puchong",
 ])
 def test_not_flagged(engine, text):
     assert engine.match(_phr(text)) == [], text
@@ -151,6 +160,22 @@ def test_not_flagged(engine, text):
     ("Bio-based plastic", "r4a_019"),
     ("Lead-free glaze", "r10a_002"),
     ("Ocean Kind Certified", "r2a_002"),
+    # OCR glued the claim to the next or previous word
+    ("100%sustainablecotton", "r4b_001"),
+    ("100%sustainablecotton", "r4a_003"),
+    ("ECO-FRIENDLYFORMULA", "r4a_001"),
+    ("Madewithsustainablefarming", "r4a_003"),
+    ("Carbonneutralcompany", "r4c_001"),
+    ("Leadfreepaint", "r10a_002"),
+    ("worstco2neutralharsh", "r4c_001"),
+    # claims added after the brutal test
+    ("Ozone friendly", "r4a_006"), ("Nature friendly", "r4a_006"), ("Ocean friendly", "r4a_006"),
+    ("Eco-conscious brand", "r4a_001"), ("Ecologically sound", "r4a_001"),
+    ("Mesra bumi", "r4a_013"), ("Net zero", "r4c_005"), ("Zero emissions", "r4c_005"),
+    ("Net zero product by 2030", "r4c_005"), ("Carbon free", "r4c_001"), ("CO₂-free", "r4c_001"),
+    ("Bebas CFC", "r10a_001"), ("Tanpa plumbum", "r10a_002"),
+    ("PRODUK LESTARI", "r4a_014"), ("Pembungkusan lestari", "r4a_014"),
+    ("Perjalanan lestari", "r4a_014"), ("Lestari 500 kg", "r4a_014"),
 ])
 def test_flagged(engine, text, rule):
     assert rule in {f["rule_id"] for f in engine.match(_phr(text))}, text
@@ -162,6 +187,37 @@ def test_claim_split_over_two_lines(engine):
     flags = engine.match(phrases)
     assert [f["rule_id"] for f in flags] == ["r4c_001"]
     assert flags[0]["box"] == [100, 100, 320, 210]
+
+
+def test_glued_claim_is_red_not_bare_eco_amber(engine):
+    """"ECO-FRIENDLYFORMULA" (OCR dropped the space) was only AMBER 'eco' before."""
+    assert [(f["rule_id"], f["severity"]) for f in engine.match(_phr("ECO-FRIENDLYFORMULA"))] == \
+        [("r4a_001", "RED")]
+
+
+def test_bare_eco_dropped_inside_seal(engine):
+    assert [f["rule_id"] for f in engine.match(_phr("Eco certified"))] == ["r2a_002"]
+
+
+def test_claim_hyphen_split_over_two_lines_flagged_once(engine):
+    phrases = [{"text": "Eco-", "norm": "eco", "box": [100, 100, 200, 150], "confidence": 0.99},
+               {"text": "friendly", "norm": "friendly", "box": [100, 160, 320, 210], "confidence": 0.98}]
+    assert [f["rule_id"] for f in engine.match(phrases)] == ["r4a_001"]
+
+
+def test_fuzzy_allows_one_changed_letter_only(engine):
+    assert {f["rule_id"] for f in engine.match(_phr("Sustainabie"))} == {"r4a_003"}
+    assert engine.match(_phr("Unstainable")) == []        # two letters changed: another word
+    assert engine.match(_phr("stainable")) == []          # two letters missing
+
+
+def test_long_unbroken_text_is_fast(engine):
+    """The 2a seal regex used to take minutes on a long run of letters."""
+    import time
+    t0 = time.perf_counter()
+    engine.match_text("eco" + "a" * 5000)
+    engine.match_text("green " * 1000)
+    assert time.perf_counter() - t0 < 1.0
 
 
 def test_patterns_are_normalised():

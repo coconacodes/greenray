@@ -106,3 +106,41 @@ def test_full_scan_makes_no_network_call(guard, pipeline):
     assert result.state == "FLAGGED"
     assert guard.blocked_count() == 0
     assert not config.NET_LOG.exists() or config.NET_LOG.read_text() == ""
+
+
+# ---------------------------------------------------------------- brutal-test regressions
+def test_network_guard_blocks_udp_sendmsg(guard):
+    """sendmsg is not patched; the audit hook catches it."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        with pytest.raises(RuntimeError, match="Network call blocked"):
+            s.sendmsg([b"x"], [], 0, ("8.8.8.8", 53))
+    finally:
+        s.close()
+
+
+def test_network_guard_blocks_every_dns_lookup(guard):
+    for lookup in (lambda: socket.gethostbyname("example.org"),
+                   lambda: socket.gethostbyname_ex("example.org"),
+                   lambda: socket.gethostbyaddr("8.8.8.8"),
+                   lambda: socket.getnameinfo(("8.8.8.8", 53), 0)):
+        with pytest.raises(RuntimeError, match="Network call blocked"):
+            lookup()
+
+
+def test_network_guard_blocks_raw_c_socket(guard):
+    """A socket made from the C module directly bypasses the patched class."""
+    import _socket
+    s = _socket.socket()
+    try:
+        with pytest.raises(RuntimeError, match=r"1\.1\.1\.1:80"):
+            s.connect(("1.1.1.1", 80))
+    finally:
+        s.close()
+    assert guard.blocked_count() == 1
+
+
+def test_network_guard_hook_quiet_after_uninstall(guard):
+    network_guard.uninstall()
+    assert socket.gethostbyname("localhost")             # no error, nothing counted
+    assert network_guard.blocked_count() == 0

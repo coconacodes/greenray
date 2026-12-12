@@ -57,3 +57,26 @@ def test_no_context_no_downgrade(engine):
 def test_carbon_neutral_alone_stays_amber(engine):
     flags = _run(engine, "Carbon neutral")
     assert [x["severity"] for x in flags] == ["AMBER"]
+
+
+def test_unrelated_compensation_does_not_upgrade(engine):
+    flags = _run(engine, "Carbon neutral", "Payment compensation policy")
+    assert [x["severity"] for x in flags if x["rule_id"] == "r4c_001"] == ["AMBER"]
+
+
+def test_negated_offset_does_not_upgrade(engine):
+    for line in ("Not offset", "We do not offset emissions", "Without offsetting", "Tanpa offset"):
+        flags = _run(engine, "Carbon neutral", line)
+        assert [x["severity"] for x in flags if x["rule_id"] == "r4c_001"] == ["AMBER"], line
+
+
+def test_offset_printing_does_not_upgrade(engine):
+    flags = _run(engine, "Carbon neutral", "Offset printed in Malaysia")
+    assert [x["severity"] for x in flags if x["rule_id"] == "r4c_001"] == ["AMBER"]
+
+
+def test_offset_on_claim_line_or_linked_next_line_upgrades(engine):
+    for lines in (("Carbon neutral through offsetting",), ("Carbon neutral", "through offsetting"),
+                  ("Carbon neutral", "CO2 compensation via certified projects")):
+        flags = _run(engine, *lines)
+        assert [x["severity"] for x in flags if x["rule_id"] == "r4c_001"] == ["RED"], lines
