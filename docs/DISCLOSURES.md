@@ -11,7 +11,7 @@ and "Out of scope" headings below, so keep them current.
 
 - Test on real retail packs: not run yet, so there is no accuracy figure on real products (tools/eval_real.py is ready)
 - Speed on the competition laptop: not measured yet (tools/bench.py is ready)
-- Windows packaged build not yet tested: scripts/package.py built and smoke-tested a one-folder build on Linux only. Until it passes on the Windows demo laptop, the demo uses the development build (run_greenray.bat)
+- Windows packaged build not yet tested on the demo laptop: scripts/package.py built and smoke-tested a one-folder build on Linux, and the GitHub Actions workflow (.github/workflows/windows-build.yml) builds and smoke-tests GreenRay.exe on GitHub's Windows machine. Neither is the demo laptop. Until it passes there, the demo uses the development build (run_greenray.bat)
 - Installer wizard: the packaged build is a folder to copy, not an installer
 - Claim classifier: wording outside the 31 rules and their word families is missed. On a team-written held-out list, 14 of 26 English paraphrases of point 4a were caught; every miss is listed in docs/RESULTS.md (paraphrases)
 - Malay paraphrases: the Malay patterns were not widened, and 1 of 6 held-out Malay paraphrases was caught
@@ -93,7 +93,7 @@ pending, and nothing here claims they passed:
 - Webcam (Modules 1, 9): manual exposure locks, unplug/replug, the glossy-bottle tilt hint and the two-half capture on a real webcam.
 - Wi-Fi off (Module 6): run the app with Wi-Fi off and confirm logs/net.log stays empty.
 - Windows setup (Module 0): setup.ps1 from a clean Windows 11 account.
-- Windows packaged build (Module 12): scripts/package.py on the laptop, then dist/GreenRay/GreenRay.exe on a clean account with Wi-Fi off.
+- Windows packaged build (Module 12): scripts/package.py on the laptop (or the GreenRay-windows download from the Windows build workflow), then dist/GreenRay/GreenRay.exe on a clean account with Wi-Fi off. The workflow's smoke test passes on GitHub's Windows machine; that is not the demo laptop.
 - Demo flow (Module 13): under 90 seconds by hand on the laptop, recorded once on a phone.
 - Annex I quotes: machine check against the downloaded EUR-Lex text (setup with internet). Point 2a's wording ("that" or "which") must be checked word for word.
 - Rewrites, typed check and fix pack on real packs: not run (0 real packs). tools/check_rewrites.py reports the real-pack line as not run until they exist.

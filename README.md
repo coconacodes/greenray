@@ -51,6 +51,7 @@ demo laptop. Every number is in [docs/RESULTS.md](docs/RESULTS.md).
 - Automated tests: 395 passed, 0 failed, 4 skipped (3 need a webcam)
 - Team-made mock packs: 13 of 13 labelled claims flagged on 11 packs, 0 false flags. This is a self-check, not an accuracy figure
 - Speed: median 0.96 s per three-frame camera scan, 0.33 s per photo
+- Windows build: GitHub's Windows machine builds `GreenRay.exe` and it passes its smoke test (a scan of mock pack 01 with a fix pack, no network calls)
 - Paraphrases of "eco-friendly"-type claims that the team wrote and kept back from tuning: 14 of 26 caught in English, 1 of 6 in Malay
 
 **Not done yet** (full list in [docs/DISCLOSURES.md](docs/DISCLOSURES.md)):
@@ -59,7 +60,22 @@ demo laptop. Every number is in [docs/RESULTS.md](docs/RESULTS.md).
 - The Windows packaged build is not yet tested on the demo laptop; the demo uses `run_greenray.bat`
 - Speed on the demo laptop is not measured yet
 
-## Quick start (Windows 11)
+## Run it without installing Python (Windows)
+
+GitHub builds `GreenRay.exe` on a Windows machine, with Python inside it
+([.github/workflows/windows-build.yml](.github/workflows/windows-build.yml)):
+
+1. Open the repository's **Actions** tab, then the latest green **Windows build** run
+   (to start a new one: **Windows build → Run workflow**).
+2. Under **Artifacts**, download **GreenRay-windows** (you need to be signed in to GitHub).
+3. Unzip it to a short path such as `C:\GreenRay`, open the `GreenRay` folder and
+   double-click `GreenRay.exe`. If Windows says "Windows protected your PC", click
+   **More info → Run anyway** (the exe is not signed).
+
+The build is smoke-tested on GitHub's machine, not on the demo laptop, and it
+skips the EUR-Lex download, so the quote check stays pending.
+
+## Quick start from source (Windows 11)
 
 Once, with internet, in PowerShell inside the project folder (needs Python 3.11, 64-bit):
 

@@ -8,7 +8,7 @@ GreenRay v0.3.0 is a prototype. Its 31 rules quote excerpts of Directive (EU) 20
 
 - Test on real retail packs: not run yet, so there is no accuracy figure on real products (tools/eval_real.py is ready)
 - Speed on the competition laptop: not measured yet (tools/bench.py is ready)
-- Windows packaged build not yet tested: scripts/package.py built and smoke-tested a one-folder build on Linux only. Until it passes on the Windows demo laptop, the demo uses the development build (run_greenray.bat)
+- Windows packaged build not yet tested on the demo laptop: scripts/package.py built and smoke-tested a one-folder build on Linux, and the GitHub Actions workflow (.github/workflows/windows-build.yml) builds and smoke-tests GreenRay.exe on GitHub's Windows machine. Neither is the demo laptop. Until it passes there, the demo uses the development build (run_greenray.bat)
 - Installer wizard: the packaged build is a folder to copy, not an installer
 - Claim classifier: wording outside the 31 rules and their word families is missed. On a team-written held-out list, 14 of 26 English paraphrases of point 4a were caught; every miss is listed in docs/RESULTS.md (paraphrases)
 - Malay paraphrases: the Malay patterns were not widened, and 1 of 6 held-out Malay paraphrases was caught

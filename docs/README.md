@@ -85,6 +85,14 @@ whole `dist\GreenRay` folder; logs and reports are written next to the exe.
 If it fails twice, demo with `run_greenray.bat` and keep the disclosure in
 DISCLOSURES.md.
 
+No Python on the laptop? GitHub builds the same folder on a Windows machine
+(`.github/workflows/windows-build.yml`, started by a push to main or by
+**Actions → Windows build → Run workflow**). Download the **GreenRay-windows**
+artifact from the run, unzip it and double-click `GreenRay\GreenRay.exe`.
+That build is smoke-tested on GitHub's machine only and skips the EUR-Lex
+download; it does not close the packaged-build gate until it runs on the
+demo laptop.
+
 ## Tests and tools
 
 ```
