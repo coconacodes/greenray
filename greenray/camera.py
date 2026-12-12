@@ -61,12 +61,15 @@ def _default_factory(index: int):
 
 
 class Camera:
-    """A webcam with manual locks and a three-frame freeze."""
+    """A webcam with a three-frame freeze. Auto focus and exposure by default;
+    lock=True requests the manual values in config.CAMERA_LOCKS instead."""
 
     def __init__(self, width: int = config.CAMERA_WIDTH, height: int = config.CAMERA_HEIGHT,
-                 capture_factory: Callable[[int], object] | None = None) -> None:
+                 capture_factory: Callable[[int], object] | None = None,
+                 lock: bool = config.CAMERA_LOCK_DEFAULT) -> None:
         self.width = width
         self.height = height
+        self.lock = bool(lock)
         self.cap = None
         self.index: int | None = None
         self.preferred_index = 0
@@ -97,12 +100,24 @@ class Camera:
                 cap.release()
                 continue
             self.cap, self.index = cap, i
-            self._apply_locks()
-            self.verify_locks()
+            if self.lock:
+                self._apply_locks()
+                self.verify_locks()
+            else:
+                self._apply_auto()
             log.info("camera %d open at %dx%d", i, frame.shape[1], frame.shape[0])
             return True
         self.cap, self.index = None, None
         return False
+
+    def _apply_auto(self) -> None:
+        """Hand focus, exposure and white balance back to the webcam."""
+        import cv2
+        for name, value in config.CAMERA_AUTO.items():
+            prop = getattr(cv2, name, None)
+            if prop is not None:
+                self.cap.set(prop, value)
+        self.locks_honored, self.lock_report = None, {}
 
     def _apply_locks(self) -> None:
         import cv2

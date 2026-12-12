@@ -555,6 +555,8 @@ def parse_args(argv=None):
     ap.add_argument("--image", help="scan this photo instead of the webcam")
     ap.add_argument("--camera", type=int, default=0, help="preferred webcam index (0-2)")
     ap.add_argument("--camera-file", help="rehearsal: serve this photo as if it were a webcam")
+    ap.add_argument("--lock-camera", action="store_true",
+                    help="fix focus, exposure and white balance (config.CAMERA_LOCKS) instead of auto")
     ap.add_argument("--headless", action="store_true", help="no window: print the result and exit")
     ap.add_argument("--screenshot", help="render the window to this PNG after the scan, then exit")
     ap.add_argument("--fullscreen", action="store_true", help="start full screen")
@@ -620,7 +622,7 @@ def main(argv=None) -> int:
         if args.camera_file:
             img = load_image(args.camera_file)
             factory = lambda _i: FileCapture(img)  # noqa: E731
-        camera = Camera(capture_factory=factory)
+        camera = Camera(capture_factory=factory, lock=args.lock_camera)
         if not camera.open(args.camera):
             print("No webcam found on indexes 0-2. Press L in the window to load a photo.")
             camera = None

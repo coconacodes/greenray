@@ -102,7 +102,18 @@ CAMERA_FRAME_GAP_S = 0.10     # capture_three(): gap between frames
 PREVIEW_FPS = 15
 RECONNECT_TIMEOUT_S = 5.0
 
-# Manual locks requested from the driver; verify_locks() reads them back.
+# By default the webcam runs on its own autofocus, auto exposure and auto white
+# balance: the fixed values below were never tuned on a real webcam and left
+# packs blurry on a laptop camera. They are requested only with --lock-camera.
+# Auto is requested explicitly because many drivers keep the last manual setting.
+CAMERA_LOCK_DEFAULT = False
+CAMERA_AUTO = {
+    "CAP_PROP_AUTOFOCUS": 1,
+    "CAP_PROP_AUTO_EXPOSURE": 0.75,  # 0.75 = auto on DirectShow
+    "CAP_PROP_AUTO_WB": 1,
+}
+
+# Manual locks (--lock-camera only); verify_locks() reads them back.
 CAMERA_LOCKS = {
     "CAP_PROP_AUTO_EXPOSURE": 0.25,  # 0.25 = manual on DirectShow
     "CAP_PROP_EXPOSURE": -6,

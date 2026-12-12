@@ -52,6 +52,7 @@ Full list: [DISCLOSURES.md](DISCLOSURES.md). Measured numbers: [RESULTS.md](RESU
 ```
 run_greenray.bat                    webcam 0 (falls back to 1, 2)
 run_greenray.bat --camera 1         USB webcam
+run_greenray.bat --lock-camera      fixed focus and exposure (default: the webcam's own autofocus)
 run_greenray.bat --image mocks\mock_04_coffee.png
 run_greenray.bat --compare mocks\mock_01_water.png mocks\mock_02_snack.png
 run_greenray.bat --fullscreen

@@ -67,10 +67,28 @@ def test_camera_opens():
 
 def test_camera_opens_simulated_fallback_index():
     FakeWebcam.plugged = True
-    cam = Camera(capture_factory=FakeWebcam)
+    cam = Camera(capture_factory=FakeWebcam, lock=True)
     assert cam.open(2)          # preferred index 2 fails, falls back to 0
     assert cam.index == 0
     assert isinstance(cam.locks_honored, bool)
+
+
+def test_camera_default_asks_for_autofocus_and_auto_exposure():
+    import cv2
+    FakeWebcam.plugged = True
+    cam = Camera(capture_factory=FakeWebcam)
+    assert cam.open(0)
+    props = cam.cap.props
+    assert props[cv2.CAP_PROP_AUTOFOCUS] == 1
+    assert props[cv2.CAP_PROP_AUTO_EXPOSURE] == 0.75
+    assert cv2.CAP_PROP_FOCUS not in props and cv2.CAP_PROP_EXPOSURE not in props
+    assert cam.locks_honored is None
+
+
+def test_lock_camera_flag_parsed():
+    from greenray.app import parse_args
+    assert parse_args(["--lock-camera"]).lock_camera is True
+    assert parse_args([]).lock_camera is False
 
 
 @pytest.mark.parametrize("source", ["simulated", "real"])

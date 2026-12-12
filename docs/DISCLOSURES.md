@@ -90,7 +90,7 @@ packaged build and the rehearsal. Gates that need the demo laptop are
 pending, and nothing here claims they passed:
 
 - Real packs (Module 8 / final check): 0 real packs exist. Photograph and label at least 10, then run tools/eval_real.py. No accuracy figure until then.
-- Webcam (Modules 1, 9): manual exposure locks, unplug/replug, the glossy-bottle tilt hint and the two-half capture on a real webcam.
+- Webcam (Modules 1, 9): autofocus and auto exposure by default (the fixed locks left packs blurry on a laptop camera and are now only used with --lock-camera), unplug/replug, the glossy-bottle tilt hint and the two-half capture on a real webcam.
 - Wi-Fi off (Module 6): run the app with Wi-Fi off and confirm logs/net.log stays empty.
 - Windows setup (Module 0): setup.ps1 from a clean Windows 11 account.
 - Windows packaged build (Module 12): scripts/package.py on the laptop (or the GreenRay-windows download from the Windows build workflow), then dist/GreenRay/GreenRay.exe on a clean account with Wi-Fi off. The workflow's smoke test passes on GitHub's Windows machine; that is not the demo laptop.

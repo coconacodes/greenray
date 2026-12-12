@@ -68,7 +68,7 @@ Camera mode excludes the ~0.2 s of capture gaps between the three webcam frames.
 
 - Date: 2026-12-12
 - Machine: Cloud dev container (NOT the demo laptop): 4 vCPU Linux
-- Result: 395 passed, 0 failed, 0 errors, 4 skipped, of 399 tests (102 s)
+- Result: 397 passed, 0 failed, 0 errors, 4 skipped, of 401 tests (137 s)
 - pytest exit code: 0
 - GreenRay version: 0.3.0
 - Rulebook: version 1.1, 31 rules loaded, 0 refused (missing or unverified excerpt)
