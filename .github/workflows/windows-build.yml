@@ -1,0 +1,56 @@
+# Builds the Windows app (dist/GreenRay/GreenRay.exe, Python included) on a
+# GitHub Windows machine, smoke-tests it, and uploads it as a download.
+# Download: the repository's Actions tab -> latest "Windows build" run ->
+# Artifacts -> GreenRay-windows. Unzip it and double-click GreenRay\GreenRay.exe.
+#
+# This is GitHub's machine, not the demo laptop: a pass here does not close
+# the "Windows packaged build" gate in docs/DISCLOSURES.md.
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the pinned packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Prepare the OCR models (EUR-Lex download skipped)
+        run: python -m greenray.setup_models --skip-sources
+
+      - name: Build GreenRay.exe and smoke-test it on mock pack 01
+        run: python scripts/package.py --machine "GitHub Actions windows-latest runner (NOT the demo laptop)"
+
+      - name: Show the build result
+        if: always()
+        shell: bash
+        run: |
+          sed -n '/BEGIN package/,/END package/p' docs/RESULTS.md || true
+          cat dist/GreenRay/logs/headless_output.txt 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GreenRay-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
